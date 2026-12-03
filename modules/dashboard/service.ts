@@ -7,6 +7,7 @@ import { Event } from "@/modules/events/model";
 import { listUpcomingEvents } from "@/modules/events/service";
 import { hasGuests } from "@/modules/guests/service";
 import { rsvpCountsByEvent, rsvpOverall } from "@/modules/rsvp/counts";
+import { InvitationSend } from "@/modules/invitations/model";
 import { MemberInvite, Membership } from "@/modules/members/model";
 import { type Actor, listTasks } from "@/modules/tasks/service";
 import { Wedding } from "@/modules/weddings/model";
@@ -23,27 +24,38 @@ export async function getDashboard(weddingId: string, actor: Actor): Promise<Das
   const today = todayIST();
   const isAdmin = actor.role === "admin";
 
-  const [wedding, upcoming, tasks, hasGuest, members, invites, events, overall, byEvent] =
-    await Promise.all([
-      Wedding.findById(wid).select("brideName groomName weddingDate").lean(),
-      listUpcomingEvents(weddingId, today, UPCOMING_EVENTS),
-      // The task service does the counting and the overdue rule; this view is "my open tasks",
-      // which come back in due-date order, overdue first. Only the first few are loaded, and its
-      // counts ignore both the filters and the limit.
-      listTasks(weddingId, actor, { view: "mine", status: "todo" }, NEXT_TASKS),
-      hasGuests(weddingId),
-      Membership.countDocuments({ weddingId: wid, status: "active" }),
-      // Only Admins see invites. The TTL index removes expired ones a little late, so filter here.
-      isAdmin
-        ? MemberInvite.find({ weddingId: wid, acceptedAt: null, expiresAt: { $gt: new Date() } })
-            .sort({ createdAt: 1 })
-            .select("name")
-            .lean()
-        : [],
-      Event.find({ weddingId: wid }).select("name").sort({ date: 1, time: 1, _id: 1 }).lean(),
-      rsvpOverall(wid),
-      rsvpCountsByEvent(wid),
-    ]);
+  const [
+    wedding,
+    upcoming,
+    tasks,
+    hasGuest,
+    members,
+    invites,
+    events,
+    overall,
+    byEvent,
+    sentSomething,
+  ] = await Promise.all([
+    Wedding.findById(wid).select("brideName groomName weddingDate").lean(),
+    listUpcomingEvents(weddingId, today, UPCOMING_EVENTS),
+    // The task service does the counting and the overdue rule; this view is "my open tasks",
+    // which come back in due-date order, overdue first. Only the first few are loaded, and its
+    // counts ignore both the filters and the limit.
+    listTasks(weddingId, actor, { view: "mine", status: "todo" }, NEXT_TASKS),
+    hasGuests(weddingId),
+    Membership.countDocuments({ weddingId: wid, status: "active" }),
+    // Only Admins see invites. The TTL index removes expired ones a little late, so filter here.
+    isAdmin
+      ? MemberInvite.find({ weddingId: wid, acceptedAt: null, expiresAt: { $gt: new Date() } })
+          .sort({ createdAt: 1 })
+          .select("name")
+          .lean()
+      : [],
+    Event.find({ weddingId: wid }).select("name").sort({ date: 1, time: 1, _id: 1 }).lean(),
+    rsvpOverall(wid),
+    rsvpCountsByEvent(wid),
+    InvitationSend.exists({ weddingId: wid, status: "completed" }),
+  ]);
   if (!wedding) throw new ApiError("NOT_FOUND");
 
   const { summary, mine } = tasks;
@@ -102,6 +114,8 @@ export async function getDashboard(weddingId: string, actor: Actor): Promise<Das
       guests: hasGuest,
       // Someone else has joined. A pending invite does not count: it can expire.
       team: members > 1,
+      // A send of invitations or reminders has finished.
+      invitations: !!sentSomething,
     },
     ...(isAdmin ? { pendingInviteNames: invites.map((i) => i.name) } : {}),
   };

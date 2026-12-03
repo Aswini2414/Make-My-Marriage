@@ -1,6 +1,7 @@
 "use client";
 
 import { RowMenu } from "@/components/ui/RowMenu";
+import { repliesText } from "@/modules/invitations/format";
 import { guestEventNames } from "@/modules/guests/format";
 import type { GuestItem } from "@/modules/guests/types";
 import { DuplicateTag, EventChips } from "./GuestParts";
@@ -97,6 +98,9 @@ export function GuestTable({
                   >
                     {guest.relation}
                   </div>
+                )}
+                {guest.rsvp.replied > 0 && (
+                  <div className="mt-0.5 text-[11px] text-plum">{repliesText(guest.rsvp)}</div>
                 )}
               </td>
               <td className="px-3 py-4 align-middle text-sm text-ink-body">

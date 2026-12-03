@@ -5,8 +5,8 @@ import { previewEmail } from "@/modules/invitations/service";
 
 export const GET = handler(async (req) => {
   const { membership } = await requireMember(req);
-  const { guestId, kind } = parseQuery(req, previewQuery);
-  const res = json(await previewEmail(membership.weddingId, guestId, kind));
+  const { guestId, kind, eventId } = parseQuery(req, previewQuery);
+  const res = json(await previewEmail(membership.weddingId, guestId, kind, eventId));
   // The preview holds the guest's personal link.
   res.headers.set("Cache-Control", "no-store");
   return res;

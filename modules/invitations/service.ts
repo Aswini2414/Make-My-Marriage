@@ -3,15 +3,18 @@ import type { Types } from "mongoose";
 import { connectDb } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
-import { DAILY_KEY, MailError, sendMail } from "@/lib/mailer";
+import { DAILY_KEY, MailError, ProviderLimitError, sendMail } from "@/lib/mailer";
 import { DAY, HOUR, RateLimit, reserve } from "@/lib/rate-limit";
-import { emailDailyCap } from "@/lib/env";
+import { emailConfig } from "@/lib/env";
 import { decryptToken } from "@/lib/tokens";
 import { Event } from "@/modules/events/model";
 import { Guest } from "@/modules/guests/model";
 import { Rsvp } from "@/modules/rsvp/model";
 import { isRsvpOpen } from "@/modules/rsvp/service";
 import { Wedding } from "@/modules/weddings/model";
+import { findAudience, resolveEventIds } from "./audience";
+import { CUTOFF_PASSED } from "./format";
+import type { PauseReason } from "./kinds";
 import { InvitationSend, type SendAttrs, type SendKind } from "./model";
 import type { StartSendInput } from "./schema";
 import { type EmailEvent, renderInvitationEmail, type RenderedEmail } from "./templates";
@@ -45,6 +48,8 @@ export type SendView = {
   failed: number;
   createdAt?: string;
   completedAt?: string;
+  /** While paused: our own daily cap, or the email provider's allowance. */
+  pauseReason?: PauseReason;
 };
 
 const toView = (s: SendDoc): SendView => ({
@@ -57,22 +62,73 @@ const toView = (s: SendDoc): SendView => ({
   failed: s.failedGuestIds.length,
   ...(s.createdAt ? { createdAt: s.createdAt.toISOString() } : {}),
   ...(s.completedAt ? { completedAt: s.completedAt.toISOString() } : {}),
+  ...(s.status === "paused_daily_limit" ? { pauseReason: s.pauseReason ?? "daily_cap" } : {}),
 });
 
 // ---- the daily cap ----
 
-export type Quota = { cap: number; usedLast24h: number; remainingToday: number };
+export type Quota = {
+  cap: number;
+  usedLast24h: number;
+  remainingToday: number;
+  /**
+   * When a place opens again: the moment the oldest email still counted leaves the 24-hour window.
+   * Null while there is room. Worked out from the hits we already record, never a fixed time.
+   */
+  resumeAt: string | null;
+  /** While EMAIL_DEV_REDIRECT is in effect (never in production): every email goes here. */
+  devRedirect?: string;
+};
 
 /** Emails the app sent in the last 24 hours (every kind), against the daily cap. */
 export async function getQuota(): Promise<Quota> {
   await connectDb();
-  const cap = emailDailyCap();
-  const usedLast24h = await RateLimit.countDocuments({
+  const { dailyCap: cap, devRedirect } = emailConfig();
+  const hits = await RateLimit.find({
     key: DAILY_KEY,
     createdAt: { $gte: new Date(Date.now() - DAY) },
-  });
-  return { cap, usedLast24h, remainingToday: Math.max(0, cap - usedLast24h) };
+  })
+    .sort({ createdAt: 1 })
+    .select("createdAt")
+    .lean();
+  const usedLast24h = hits.length;
+  // At or over the cap, a place opens when the hit that is `cap` places from the newest ages out.
+  const blocking = usedLast24h >= cap ? hits[usedLast24h - cap] : undefined;
+  return {
+    cap,
+    usedLast24h,
+    remainingToday: Math.max(0, cap - usedLast24h),
+    resumeAt: blocking
+      ? new Date((blocking.createdAt as Date).getTime() + DAY).toISOString()
+      : null,
+    ...(devRedirect ? { devRedirect } : {}),
+  };
 }
+
+/**
+ * The quota, or null when the email settings are missing or wrong, so a page can still show
+ * everything else. The log names the variable, never its value.
+ */
+export async function getQuotaIfConfigured(): Promise<Quota | null> {
+  try {
+    emailConfig();
+  } catch (err) {
+    console.error("[invitations] email is not set up:", (err as Error).message);
+    return null;
+  }
+  return getQuota();
+}
+
+// ---- the RSVP cut-off ----
+
+async function repliesOpen(wid: Types.ObjectId): Promise<boolean> {
+  const w = await Wedding.findById(wid).select("rsvpCutoffDate").lean();
+  return !w || isRsvpOpen(w.rsvpCutoffDate);
+}
+
+/** What carrying on or retrying a send answers once guests can no longer reply. */
+const cutoffPassed = () =>
+  new ApiError("VALIDATION_FAILED", CUTOFF_PASSED, { fields: { cutoff: CUTOFF_PASSED } });
 
 // ---- building one guest's email ----
 
@@ -146,7 +202,12 @@ async function eventsToList<T extends { _id: Types.ObjectId }>(
   return events.filter((e) => !done.has(String(e._id)));
 }
 
-async function loadGuestEmail(wid: Types.ObjectId, guestId: string, kind: SendKind) {
+async function loadGuestEmail(
+  wid: Types.ObjectId,
+  guestId: string,
+  kind: SendKind,
+  eventId?: string,
+) {
   const gid = toObjectId(guestId);
   const [wedding, guest] = await Promise.all([
     Wedding.findById(wid).select("brideName groomName weddingDate slug rsvpCutoffDate").lean(),
@@ -155,13 +216,21 @@ async function loadGuestEmail(wid: Types.ObjectId, guestId: string, kind: SendKi
       .lean(),
   ]);
   if (!wedding || !guest) throw new ApiError("NOT_FOUND");
-  const events = await Event.find({ weddingId: wid, _id: { $in: guest.eventIds } })
+  // With one event chosen, only that one (and only if the guest is invited to it).
+  const wanted = eventId
+    ? guest.eventIds.filter((e) => String(e) === String(toObjectId(eventId)))
+    : guest.eventIds;
+  const events = await Event.find({ weddingId: wid, _id: { $in: wanted } })
     .select(EVENT_FIELDS)
     .sort({ date: 1, time: 1, _id: 1 })
     .lean();
   if (events.length === 0) {
     throw new ApiError("VALIDATION_FAILED", undefined, {
-      fields: { guestId: "This guest is not invited to any event yet." },
+      fields: {
+        guestId: eventId
+          ? "This guest is not invited to that event."
+          : "This guest is not invited to any event yet.",
+      },
     });
   }
   // A preview of a reminder for someone who has answered everything still shows their events.
@@ -171,9 +240,14 @@ async function loadGuestEmail(wid: Types.ObjectId, guestId: string, kind: SendKi
 }
 
 /** The email a guest would receive, as HTML (docs: GET /api/invitations/preview). */
-export async function previewEmail(weddingId: string, guestId: string, kind: SendKind) {
+export async function previewEmail(
+  weddingId: string,
+  guestId: string,
+  kind: SendKind,
+  eventId?: string,
+) {
   await connectDb();
-  const { rendered } = await loadGuestEmail(toObjectId(weddingId), guestId, kind);
+  const { rendered } = await loadGuestEmail(toObjectId(weddingId), guestId, kind, eventId);
   return { subject: rendered.subject, html: rendered.html };
 }
 
@@ -224,25 +298,7 @@ export async function startSend(
   await connectDb();
   const wid = toObjectId(weddingId);
 
-  const weddingEvents = await Event.find({ weddingId: wid }).select("_id").lean();
-  const known = new Set(weddingEvents.map((e) => String(e._id)));
-  let eventIds: Types.ObjectId[];
-  if (input.eventIds) {
-    const unique = [...new Set(input.eventIds.map((id) => String(toObjectId(id))))];
-    if (unique.some((id) => !known.has(id))) {
-      throw new ApiError("VALIDATION_FAILED", undefined, {
-        fields: { eventIds: "Choose events from this wedding." },
-      });
-    }
-    eventIds = unique.map((id) => toObjectId(id));
-  } else {
-    eventIds = weddingEvents.map((e) => e._id);
-  }
-  if (eventIds.length === 0) {
-    throw new ApiError("VALIDATION_FAILED", undefined, {
-      fields: { eventIds: "Add an event first." },
-    });
-  }
+  const eventIds = await resolveEventIds(wid, input.eventIds);
 
   await assertNoActiveSend(wid);
 
@@ -256,39 +312,7 @@ export async function startSend(
     });
   }
 
-  const filter: Record<string, unknown> = { weddingId: wid, eventIds: { $in: eventIds } };
-  const f = input.guestFilter;
-  if (f?.guestIds) filter._id = { $in: f.guestIds.map((id) => toObjectId(id)) };
-  if (f?.inviteStatus === "opened") filter.inviteOpenedAt = { $exists: true };
-  if (f?.inviteStatus === "sent") {
-    filter.lastInviteSentAt = { $exists: true };
-    filter.inviteOpenedAt = { $exists: false };
-  }
-  if (f?.inviteStatus === "not_sent") {
-    filter.lastInviteSentAt = { $exists: false };
-    filter.inviteOpenedAt = { $exists: false };
-  }
-  let guests = await Guest.find(filter)
-    .select("email eventIds")
-    .sort({ name: 1, _id: 1 })
-    .collation({ locale: "en", strength: 2 })
-    .lean();
-
-  // "Not replied" (always for a reminder): some chosen event of theirs has no answer yet.
-  if (input.kind === "reminder" || f?.rsvpStatus === "not_replied") {
-    const answered = await Rsvp.find({
-      weddingId: wid,
-      eventId: { $in: eventIds },
-      guestId: { $in: guests.map((g) => g._id) },
-    })
-      .select("guestId eventId")
-      .lean();
-    const done = new Set(answered.map((a) => `${a.guestId}:${a.eventId}`));
-    const chosen = new Set(eventIds.map(String));
-    guests = guests.filter((g) =>
-      g.eventIds.some((e) => chosen.has(String(e)) && !done.has(`${g._id}:${e}`)),
-    );
-  }
+  const guests = await findAudience(wid, input.kind, eventIds, input.guestFilter);
 
   const withEmail = guests.filter((g) => !!g.email);
   const skippedNoEmail = guests.length - withEmail.length;
@@ -352,12 +376,15 @@ export async function getSend(weddingId: string, id: string) {
         .sort({ name: 1, _id: 1 })
         .lean()
     : [];
+  const why = new Map((send.failedReasons ?? []).map((r) => [String(r.guestId), r.reason]));
   return {
     send: toView(send),
     failedGuests: failed.map((g) => ({
       id: String(g._id),
       name: g.name,
       ...(g.email ? { email: g.email } : {}),
+      // Why, in our own words: never the provider's text, which can quote the address.
+      reason: why.get(String(g._id)) ?? "failed",
     })),
   };
 }
@@ -366,7 +393,7 @@ export async function getSend(weddingId: string, id: string) {
 
 export type BatchResult = {
   send: SendView;
-  quota: { remainingToday: number };
+  quota: Quota;
   /**
    * Set when the email provider asked us to slow down: nothing is lost, the guests are still
    * waiting, and the next call is refused (SEND_BUSY) until this many seconds have passed.
@@ -403,6 +430,20 @@ export async function nextBatch(weddingId: string, id: string): Promise<BatchRes
   const wid = toObjectId(weddingId);
   const sendId = toObjectId(id);
 
+  // A send can wait for days (the daily limit), so the cut-off may pass in the middle of it. No
+  // more emails then: they would ask for a reply the guest can no longer give. Checked before the
+  // claim, so a paused send stays as it is. A send with nobody left may still finish.
+  if (!(await repliesOpen(wid))) {
+    const current = await findSend(wid, id);
+    const handled = current.sentGuestIds.length + current.failedGuestIds.length;
+    if (
+      (ACTIVE as readonly string[]).includes(current.status) &&
+      current.guestIds.length > handled
+    ) {
+      throw cutoffPassed();
+    }
+  }
+
   let lock = new Date(Date.now() + LOCK_MS);
   const claimed = await InvitationSend.findOneAndUpdate(
     {
@@ -415,13 +456,20 @@ export async function nextBatch(weddingId: string, id: string): Promise<BatchRes
         { lockedUntil: { $lte: new Date() } },
       ],
     },
-    { $set: { lockedUntil: lock, status: "in_progress" } },
+    { $set: { lockedUntil: lock, status: "in_progress" }, $unset: { pauseReason: 1 } },
     { returnDocument: "after" },
   ).lean();
 
   if (!claimed) {
     const current = await findSend(wid, id); // 404 if it is not this wedding's
-    if ((ACTIVE as readonly string[]).includes(current.status)) throw new ApiError("SEND_BUSY");
+    if ((ACTIVE as readonly string[]).includes(current.status)) {
+      // How long the claim still has (a running batch, or a wait the provider asked for), so
+      // the browser can wait that long instead of giving up.
+      const left = (current.lockedUntil?.getTime() ?? 0) - Date.now();
+      throw new ApiError("SEND_BUSY", undefined, {
+        retryAfterSeconds: Math.max(1, Math.ceil(left / 1000)),
+      });
+    }
     // Finished or cancelled: nothing to send; report where it ended.
     return { send: toView(current), quota: await remaining() };
   }
@@ -460,7 +508,7 @@ export async function nextBatch(weddingId: string, id: string): Promise<BatchRes
   };
 }
 
-const remaining = async () => ({ remainingToday: (await getQuota()).remainingToday });
+const remaining = () => getQuota();
 
 const releaseLock = (id: Types.ObjectId, lock: Date) =>
   InvitationSend.updateOne({ _id: id, lockedUntil: lock }, { $unset: { lockedUntil: 1 } });
@@ -502,7 +550,7 @@ async function runBatch(
     setLock(next);
   };
 
-  let capReached = false;
+  let capReached: PauseReason | undefined;
   for (const gid of batch) {
     // Read just before sending, so a link regenerated a moment ago is the one that goes out.
     const guest = await Guest.findOne({ _id: gid, weddingId: wid })
@@ -521,7 +569,10 @@ async function runBatch(
       continue;
     }
     if (!guest.email) {
-      await record({ $addToSet: { failedGuestIds: gid } });
+      await record({
+        $addToSet: { failedGuestIds: gid },
+        $push: { failedReasons: { guestId: gid, reason: "no_email" } },
+      });
       continue;
     }
     // A fresh minute for this email (the transport gives up well before that).
@@ -531,7 +582,7 @@ async function runBatch(
       await sendMail({ to: guest.email, ...mail });
     } catch (err) {
       if (err instanceof ApiError && err.code === "EMAIL_CAP_REACHED") {
-        capReached = true;
+        capReached = err instanceof ProviderLimitError ? "provider_limit" : "daily_cap";
         break;
       }
       if (err instanceof MailError && (err.kind === "temporary" || err.kind === "setup")) {
@@ -559,7 +610,15 @@ async function runBatch(
         `[invitations] send ${send._id} guest ${gid} failed`,
         (err as { code?: string }).code ?? "ERROR",
       );
-      await record({ $addToSet: { failedGuestIds: gid } });
+      await record({
+        $addToSet: { failedGuestIds: gid },
+        $push: {
+          failedReasons: {
+            guestId: gid,
+            reason: err instanceof MailError && err.kind === "rejected" ? "rejected" : "failed",
+          },
+        },
+      });
       continue;
     }
     // Progress first, the guest's own dates second: a crash between them can only lose a date,
@@ -583,7 +642,8 @@ async function runBatch(
   const left = after.guestIds.some((g) => !handled.has(String(g)));
   if (after.status !== "in_progress") return; // cancelled while this batch ran
   if (!left) return finish(send._id);
-  if (capReached || (await getQuota()).remainingToday <= 0) return pause(send._id);
+  if (capReached) return pause(send._id, capReached);
+  if ((await getQuota()).remainingToday <= 0) return pause(send._id);
 }
 
 const finish = (id: Types.ObjectId) =>
@@ -595,10 +655,10 @@ const finish = (id: Types.ObjectId) =>
 const cancelled = (id: Types.ObjectId) =>
   InvitationSend.updateOne({ _id: id, status: "in_progress" }, { $set: { status: "cancelled" } });
 
-const pause = (id: Types.ObjectId) =>
+const pause = (id: Types.ObjectId, reason: PauseReason = "daily_cap") =>
   InvitationSend.updateOne(
     { _id: id, status: "in_progress" },
-    { $set: { status: "paused_daily_limit" } },
+    { $set: { status: "paused_daily_limit", pauseReason: reason } },
   );
 
 // ---- retry and cancel ----
@@ -611,13 +671,17 @@ export async function retryFailed(weddingId: string, id: string): Promise<{ send
   if (send.status === "cancelled") {
     throw new ApiError("VALIDATION_FAILED", "That send was cancelled. Start a new one.");
   }
+  if (!(await repliesOpen(wid))) throw cutoffPassed();
   if (send.status === "completed") {
     // Opening a finished send again must not run beside another one.
     await assertNoActiveSend(wid);
   }
   const updated = await InvitationSend.findOneAndUpdate(
     { _id: send._id, weddingId: wid, status: { $ne: "cancelled" } },
-    { $set: { failedGuestIds: [], status: "in_progress" }, $unset: { completedAt: 1 } },
+    {
+      $set: { failedGuestIds: [], failedReasons: [], status: "in_progress" },
+      $unset: { completedAt: 1, pauseReason: 1 },
+    },
     { returnDocument: "after" },
   ).lean();
   if (!updated) throw new ApiError("NOT_FOUND");

@@ -8,8 +8,8 @@ type Props = {
   title: ReactNode;
   subtitle?: string;
   onClose: () => void;
-  /** 520px by default; "narrow" is 480px. Both are full width on phones. */
-  width?: "default" | "narrow";
+  /** 520px by default; "narrow" is 480px and "wide" 560px. All are full width on phones. */
+  width?: "default" | "narrow" | "wide";
   /** Pinned under the scrolling body, such as the Cancel and Save buttons. */
   footer?: ReactNode;
   children: ReactNode;
@@ -33,7 +33,11 @@ export function Drawer({ title, subtitle, onClose, width = "default", footer, ch
         aria-modal="true"
         aria-labelledby={titleId}
         className={`relative ml-auto flex h-full w-full flex-col border-l border-border bg-surface shadow-md ${
-          width === "narrow" ? "max-w-[480px]" : "max-w-[520px]"
+          width === "narrow"
+            ? "max-w-[480px]"
+            : width === "wide"
+              ? "max-w-[560px]"
+              : "max-w-[520px]"
         }`}
       >
         <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-5 sm:px-6">

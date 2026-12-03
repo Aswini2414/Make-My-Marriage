@@ -46,6 +46,15 @@ export function setupItems(setup: Dashboard["setup"]): SetupItem[] {
       built: true,
     },
     {
+      key: "invitations",
+      href: "/invitations",
+      title: "Send invitations",
+      text: "Email each guest their own link to see the events and reply.",
+      action: "Send invitations",
+      done: setup.invitations,
+      built: true,
+    },
+    {
       key: "team",
       href: "/members",
       title: "Invite your family",

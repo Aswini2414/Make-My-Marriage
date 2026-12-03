@@ -1,27 +1,53 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { DeleteIcon, MoreVertIcon } from "@/components/icons";
 
-/** About the height of the open menu (two items), used to decide whether it fits below. */
-const MENU_HEIGHT = 104;
+/** About the height of one menu item, used to decide whether the open menu fits below. */
+const ITEM_HEIGHT = 44;
 
 const itemClass =
   "flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left text-sm transition-colors hover:bg-lilac focus-visible:bg-lilac focus-visible:outline-none";
 
-/** The three-dot menu on a list row or card: Edit and Delete. Used by Events and Guests. */
+export type MenuItem = {
+  label: string;
+  icon?: ReactNode;
+  tone?: "default" | "danger";
+  onSelect: () => void;
+};
+
+/**
+ * The three-dot menu on a list row or card. By default Edit and Delete (Events and Guests); pass
+ * `items` for any other list of actions (the Invitations page).
+ */
 export function RowMenu({
   focusKey,
   name,
   onEdit,
   onDelete,
+  items,
 }: {
   name: string;
   /** Set on the trigger as data-focus-return, so a drawer can hand focus back to this row. */
   focusKey?: string;
-  onEdit: () => void;
-  onDelete: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
+  items?: MenuItem[];
 }) {
+  const entries: MenuItem[] = items ?? [
+    ...(onEdit ? [{ label: "Edit", onSelect: onEdit }] : []),
+    ...(onDelete
+      ? [
+          {
+            label: "Delete",
+            tone: "danger" as const,
+            icon: <DeleteIcon className="text-base" />,
+            onSelect: onDelete,
+          },
+        ]
+      : []),
+  ];
+  const menuHeight = entries.length * ITEM_HEIGHT + 8;
   const [open, setOpen] = useState(false);
   // The menu is `fixed`, placed from the button's position, so a list card with
   // `overflow-hidden` cannot clip it. It opens upward when there is no room below.
@@ -75,7 +101,7 @@ export function RowMenu({
           if (box) {
             const right = Math.max(8, window.innerWidth - box.right);
             setPlace(
-              box.bottom + MENU_HEIGHT + 8 > window.innerHeight
+              box.bottom + menuHeight + 8 > window.innerHeight
                 ? { bottom: window.innerHeight - box.top + 4, right }
                 : { top: box.bottom + 4, right },
             );
@@ -90,31 +116,26 @@ export function RowMenu({
         <div
           role="menu"
           style={place}
-          className="fixed z-20 w-40 overflow-hidden rounded-input border border-border bg-surface py-1 shadow-md"
+          className={`fixed z-20 ${items ? "w-52" : "w-40"} overflow-hidden rounded-input border border-border bg-surface py-1 shadow-md`}
         >
-          <button
-            type="button"
-            role="menuitem"
-            className={`${itemClass} text-ink`}
-            onClick={() => {
-              setOpen(false);
-              onEdit();
-            }}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={`${itemClass} text-error`}
-            onClick={() => {
-              setOpen(false);
-              onDelete();
-            }}
-          >
-            <DeleteIcon className="text-base" />
-            Delete
-          </button>
+          {entries.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className={`${itemClass} ${item.tone === "danger" ? "text-error" : "text-ink"}`}
+              onClick={() => {
+                setOpen(false);
+                // This item is about to go. Focus moves to the row's button first, so a drawer or
+                // modal opened by the action hands focus back to this row when it closes.
+                trigger.current?.focus();
+                item.onSelect();
+              }}
+            >
+              {item.icon}
+              {item.label}
+            </button>
+          ))}
         </div>
       )}
     </div>

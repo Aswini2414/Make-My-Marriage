@@ -47,6 +47,16 @@ export function resetMailer(): void {
 
 export type Mail = { to: string; subject: string; html: string; text: string };
 
+/**
+ * EMAIL_CAP_REACHED that came from the provider (its own daily or monthly allowance), not from our
+ * cap: our count may still have room, and we do not know when theirs reopens.
+ */
+export class ProviderLimitError extends ApiError {
+  constructor() {
+    super("EMAIL_CAP_REACHED");
+  }
+}
+
 // ---- what went wrong ----
 
 /**
@@ -187,7 +197,7 @@ export async function sendMail(mail: Mail): Promise<void> {
     if (failure.kind !== "failed") await release().catch(() => {});
     if (failure.kind === "quota") {
       console.error("[email] the provider's own sending allowance is used up", failure.code);
-      throw new ApiError("EMAIL_CAP_REACHED");
+      throw new ProviderLimitError();
     }
     if (failure.kind === "setup") {
       console.error(

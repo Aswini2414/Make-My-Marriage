@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Nov 13, 2026 (Phase 4, step 4B) · **Branch:** `dev` · **Last feature commit:** Phase 4, step 4B, the guest invitation and RSVP page (see `git log`). Before it: 4A, the invitations, sending and RSVP backend (`fe37b69`), 3B, the Guests page and import (`ce3cbac`), and 3A, the guests backend (`dbd4595`). The first deploy to Vercel is only prepared, **not deployed** (see Done). 2C (tasks backend and Tasks page) is `d8c14dc`, 2A and 2B are `3eb6ea0`, Phase 1 is `715c68d`.
+**Last updated:** Dec 3, 2026 (Phase 4, step 4C) · **Branch:** `dev` · **Last feature commit:** Phase 4, step 4B and the email work (see `git log`); step 4C, the Invitations page, is in the working tree and **not committed yet** (kept for testing and review).
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -13,14 +13,14 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 1. Setup and accounts | ✅ Done (1A–1E) |
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
-| 4. Invitations and RSVP | 🟡 4A backend and 4B guest invitation page done; 4C Invitations page next |
+| 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | ⬜ Not started |
 | 6. Vendors | ⬜ Not started |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 4, step 4C: the Invitations page (compose, preview in a sandboxed iframe, send in batches with progress and Resume, failed addresses, quota; default a new invitation send to guests not yet sent and show the cut-off error next to Start, see the 4A manual-QA notes), plus the dashboard RSVP card and the Guests "Replied" filter in the UI (their data and API are ready). Open decision from 1D: build cover-photo upload with the files module (Phase 8), or earlier.
+**Next up:** Phase 5, Money: expenses and gifts (expense log and summary, receipts to R2, gifts and return gifts, Excel export, the Money page and the dashboard total). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module (Phase 8) or earlier.
 
 ## Done
 
@@ -49,6 +49,55 @@ A review of the Resend (SMTP) integration, probing how each provider error is ha
 - `.env.example` says how to use the Gmail fallback (delete the `SMTP_*` lines, because `SMTP_HOST` wins), and a stale "Gmail quota" comment is fixed.
 - Reviewed and kept: the per-guest reminder lookup (about 20 indexed reads against 10+ seconds of pacing), the per-instance pacer (a provider "busy" answer is already handled by the backoff), and the new `email:daily` counter key (Gmail sends never counted toward Resend's own limit).
 - Tests: 8 more (586 in all).
+
+### Phase 4, step 4C: second code-review fixes
+
+- A failed tab switch or search no longer leaves the previous filter's rows and cursors under the new tab; the list clears and offers Try again. A failed Next keeps the current page.
+- The Invitations page follows the address bar, so the sidebar link clears an open tab or search.
+- A link to a deleted event also drops "attending" or "declined" on Guests (`dropUnknownEvent`).
+- Row menus move focus back to their button before running an action, so closing a drawer or modal returns to the same row (all lists).
+- "Preview email" reads on page by page until it finds a guest to show, taken from the drawer's chosen recipient list; a ticked guest is previewed only under "Choose guests".
+- The "Choose guests" search shows searching and failed states, never an earlier search's results.
+- Empty-state card uses `rounded-card`, and the drawer's guest filter is `h-12`. The sans "Replies by event" heading and the pill guest search stay as in Stitch, now a listed exception in `CLAUDE.md` (approved).
+
+### Phase 4, step 4C: manual-QA fixes
+
+A manual pass over 4C (the real routes and runner, Chrome against a throwaway database and a local mail sink, and the Stitch screen) and a re-check after the code-review fixes found these, now fixed:
+
+- **Nothing is sent after the RSVP cut-off.** `next` and `retry-failed` refuse (400, `fields.cutoff`) while a send still has guests to email; the send keeps its status and resumes once the cut-off is changed. Before, Resume and Retry failed emailed guests who could no longer reply. The banner says so with a "Change the cut-off" link, and Resume is off.
+- The runner no longer gives up after ten provider slowdowns while emails are still going out: only slowdowns with no progress add up.
+- **Cancel send** on the unfinished-send banner, with a confirmation, so a waiting send no longer blocks every new one.
+- **The last send's failures stay on the page** after a reload, with names, addresses, reasons and Retry failed.
+- When the chosen guests would get nothing, the drawer says why (not invited to those events, or nothing left to answer).
+- Missing or wrong email settings no longer break `/invitations`: the page shows the numbers and guests with a notice, and sending is off (`getQuotaIfConfigured`).
+- Stitch differences: "Replies by event" in the sans label style, the column "Progress", a visible "Actions" heading, a dash for guests no invitation has gone to, the "N guests" pill on the chosen recipient list, addresses in the failed list, and "Next transmission window opens:" on the daily-limit card (the design's wording).
+
+### Phase 4, step 4C: code-review fixes
+
+A review of the uncommitted 4C work reported ten problems; all are fixed.
+
+1. A finished send with failures now has **Retry failed**.
+2. A held send (`SEND_BUSY`) is waited out using the server's `Retry-After`, including a long provider backoff; giving up says the send is held, and other errors show the server's own message instead of "couldn't reach the server".
+3. The send drawer's counts belong to one selection: Send is disabled until they match, and a failed count shows an error with Try again.
+4. The provider's own allowance is shown as such (`pauseReason: provider_limit`), not as our daily limit with "You can resume now".
+5. Copy invitation link starts the clipboard write inside the tap (`modules/invitations/clipboard.ts`), as Safari and iPhone require.
+6. Clicking a tab right after typing in search no longer jumps back.
+7. The email preview resets for each guest, kind and event, and follows "Only one event".
+8. A reminder whose guests have since replied is no longer reported as stalled.
+9. A cancelled send shows "Send cancelled" with how many were not emailed, not a success.
+10. "Not sent" means no invitation email went out (`inviteStatus=not_emailed`): the chip, the tab, the drawer count and the send agree, including for a link shared by hand and opened.
+
+Not verified: copy link on a real iPhone or Safari (checked in Chrome and with a unit test of the ordering).
+
+### Phase 4, step 4C: the Invitations page, RSVP in Guests and the dashboard
+
+- `/invitations` follows the Stitch screen "Desktop Invitations (All States)" with the app's own sidebar and header. Header "Your *invitations*" and "Send invitations"; a banner "Send in progress. {n} of {total} sent." with **Resume** whenever a send is unfinished (any Admin or Manager, on page load); four stat cards; the RSVP cut-off card with an inline "Change" (saves through `PATCH /api/wedding`, the API's message is shown); "Replies by event" with a thin bar and a link to the event's guests; the guest status list (tabs All, Not sent, Sent no reply, Replied; search; Next and Previous by cursor; stacked cards on phones) with the row menu Copy invitation link, Send again and Regenerate link. "Add events and guests first" when either is missing.
+- **Send drawer** (560px): Invitation or Reminder, all events or one (the app `Select`), recipients (not yet invited, not replied, or chosen guests from a searchable checklist), live counts from `POST /api/invitations/audience` (the same code Start uses), the no-email note, "About {n} emails. Your daily limit is {cap}." (the cap comes from the API), "Send {n} invitations / reminders". The RSVP cut-off error sits beside the button with a link to the cut-off card. "Preview email" shows the 4A preview in an `<iframe sandbox="">` (no scripts, no same-origin, no navigation). A development banner appears while `EMAIL_DEV_REDIRECT` is in effect.
+- **Runner** (`modules/invitations/runner.ts`, a pure module): the browser calls `next` one call at a time; it stops on done, Pause, the daily limit, a settings problem, a long hidden tab, an error (Retry) or a send that stops moving, and waits calmly ("Paused, retrying shortly") when the provider says "not now". `createSendRunner` refuses to start a second loop, and the server's `lockedUntil` claim answers any other caller with `SEND_BUSY`, so nobody is emailed twice, even from two tabs. Failed guests are listed with a reason in our words (`no_email`, `rejected`, `failed`). The daily-limit card says when a place opens, in the viewer's local time, from `quota.resumeAt` (never a fixed time), and "{m} invitations are still waiting. Come back tomorrow and press Resume." For several days of sending (about 90 a day on Resend's free plan) the page is the same each day: press Resume.
+- **Guests page**: the "Replied" filter is back (All, No reply, Attending, Declined; attending and declined need an event) and rows show "3 of 3 events" where replies exist. **Dashboard**: the RSVP card shows real numbers with "View invitations", and the checklist has "Send invitations", ticked once a send has finished.
+- Backend additions (api-design.md and database-design.md updated): `GET /api/invitations/summary`, `POST /api/invitations/audience`, `quota.resumeAt` and `quota.devRedirect`, `reason` on failed guests (`failedReasons` on `invitationSends`), `inviteStatus=emailed` and `replyStatus=replied|none` on `GET /api/guests`, `setup.invitations` on the dashboard. `RowMenu` takes an `items` list (Edit and Delete stay the default), `Drawer` has a "wide" size, and `SendKind` moved to `modules/invitations/kinds.ts` so the page does not import the Mongoose model.
+- Checked in Chrome at 1280px and 390px: overview, banner, row menu, copy link ("Link copied", `Cache-Control: no-store`, the link in no page text or address), regenerate, cut-off edit, tabs, search, both drawers, the preview iframe (empty sandbox), the runner, the finished card with a failed address, and the daily-limit card. A full send of 39 invitations ran against a local mail sink (nothing left the machine): 38 delivered, the refused address listed with its reason, the reminder send paused at the cap. **A send through the real provider with `EMAIL_DEV_REDIRECT` was not run:** `EMAIL_DEV_REDIRECT` is not set in `.env.local`, so no real email was sent; do that check by hand (see "What to check by hand").
+- Tests: `tests/modules/runner.test.ts` (the loop, never two calls at once), `tests/modules/invitations-page.test.ts` (summary, audience, quota `resumeAt` and `devRedirect`, failure reasons, the new filters, the checklist, the copy-link leak check, wording helpers) and updated dashboard and invitations tests.
 
 ### Email design: one branded layout for every email (between 4B and 4C)
 
@@ -328,6 +377,8 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 3, 2026 | Next.js and eslint-config-next moved from 16.4.2 to **16.4.6** (exact, same minor) to clear seven moderate advisories on `next` 16.0.0 to 16.4.4 reported by `npm audit`. Not taken: `npm audit fix --force`, which would jump to 16.5.0 and downgrade `exceljs`. |
+| Nov 21, 2026 | Phase 4C, where the brief and the docs differ (api-design wins): the RSVP cut-off rule stays "not after the wedding date" (4A), not "after the last event"; the API's own message is shown. "Replied" and "Not replied" use the same counts as the dashboard (each guest once, replied = attending or declined, not replied = invited guests with no answer), so the page and the dashboard never disagree; the dashboard's "Attending" counts guests, and the people count is per event on the Invitations page. "Opened" is worded "opened the link" (a link scanner can mark it). The preview is an empty-sandbox iframe shown inside the send drawer. The guest list on the Invitations page pages forward by cursor with the tab and search in the address (no page number). The Guests page's attending and declined filters need an event (the API's per-event filter); "No reply" works without one. A send can only be one at a time, so the drawer's Start answers "already in progress" while one is unfinished. Real-provider send test with `EMAIL_DEV_REDIRECT` was left for you (it is not set in `.env.local`). |
 | Nov 14, 2026 | Email design: text-only branding. The wordmark is serif text, no logo image and no monogram; an optional monogram can come later (it would be an image, so it needs its own decision about how it is delivered). There is no VML, so Outlook desktop shows the button and cards with square corners (the button still works). One shared layout in `lib/email-layout.ts`. Wording changed at the brief's request: guest subjects, first-name greeting, button labels, "Open in Maps", and reminders list only unanswered events. `/dev/emails` is development-only (404 in production). |
 | Nov 14, 2026 | Email provider: Resend over SMTP from `makemymarriage.cyou`, Gmail kept as a deprecated fallback until removed (the SMTP settings win when both are set). The daily cap key is `email:daily`; switching provider starts a fresh count. **No monthly count**: `rateLimits` hits expire after 24 hours, so a month cannot be counted from data we already keep. It is a known limit: Resend's free plan allows about 3,000 a month and the app does not watch it, so check Resend's dashboard. The Invitations page (4C) shows only the daily count. |
 | Nov 14, 2026 | Email is transactional only: invitations, reminders, member invites and password resets. There is no marketing content and no unsubscribe machinery, and every email the app sends must be the direct result of a user or system action. |
@@ -377,6 +428,8 @@ Approved changes or choices not obvious from the design docs. Newest first.
 | Nov 11, 2026 | Guests page: the "Replied" filter is hidden until Phase 4 (the API parameter stays). The page size is 25 and page numbers are kept in the address bar. The "Possible duplicate" tag and the stat cards needed two small backend additions (`duplicate` on list rows, `GET /api/guests/summary`). Import review counts a possible duplicate as its own group (Ready + Need fixing + Possible duplicates = all rows), and "Skip possible duplicates" is on by default. The import's "Done" step is a third step added to the Stitch two-step design. Example sample wording uses no sides ("Reddy family", not "Friends (Bride)"). |
 
 ## Known issues and notes
+
+- **`npm audit` still lists `uuid` (moderate), through `exceljs`.** The advisory is about the v3, v5 and v6 functions with a caller's buffer; `exceljs` calls only v4, so it is not reachable here. The offered fix downgrades `exceljs` and is not taken.
 
 - **Invitation page and server logs:** the guest's link is a path (`/i/<token>`). Our own code never logs it (`redactPath`), but the platform's request log (`next dev` in the terminal, Vercel's request logs) shows request paths, so treat those logs as sensitive. Next's page payload also repeats the address segment, which the browser already has. A rate-limited visitor (20 unknown links in 15 minutes) sees a calm "Too many attempts" page with status 200.
 

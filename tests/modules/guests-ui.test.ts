@@ -9,6 +9,7 @@ import { GET as listRoute } from "@/app/api/guests/route";
 import { Event } from "@/modules/events/model";
 import {
   deleteImpactLine,
+  dropUnknownEvent,
   eventChips,
   type FetchPage,
   filterImportRows,
@@ -472,5 +473,33 @@ describe("review fixes for the Guests page", () => {
       invited: 0,
       unassigned: 1,
     });
+  });
+});
+
+describe("a link to an event that has been deleted", () => {
+  const events = [{ id: "a".repeat(24) }];
+  const gone = "b".repeat(24);
+
+  it("drops the event, and the attending or declined that belonged to it", () => {
+    for (const reply of ["attending", "declined"] as const) {
+      expect(dropUnknownEvent({ q: "ra", eventId: gone, reply, page: 2 }, events)).toEqual({
+        q: "ra",
+        page: 2,
+      });
+    }
+  });
+
+  it("keeps 'no reply', which means something without an event", () => {
+    expect(dropUnknownEvent({ q: "", eventId: gone, reply: "none", page: 1 }, events)).toEqual({
+      q: "",
+      reply: "none",
+      page: 1,
+    });
+  });
+
+  it("leaves a known event, or no event, as it is", () => {
+    const known = { q: "", eventId: events[0]!.id, reply: "declined" as const, page: 1 };
+    expect(dropUnknownEvent(known, events)).toBe(known);
+    expect(dropUnknownEvent(NO_FILTERS, events)).toBe(NO_FILTERS);
   });
 });

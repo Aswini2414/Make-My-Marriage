@@ -261,7 +261,12 @@ describe("sending in batches", () => {
       )
     ).json();
     expect(detail.failedGuests).toEqual([
-      { id: String(guests[2]!.guest._id), name: guests[2]!.guest.name, email: bad },
+      {
+        id: String(guests[2]!.guest._id),
+        name: guests[2]!.guest.name,
+        email: bad,
+        reason: "rejected",
+      },
     ]);
 
     sendMailSpy.mockReset();
@@ -376,7 +381,12 @@ describe("sending in batches", () => {
     const quota = await (
       await quotaRoute(await request("/api/invitations/quota", { userId }), NO_CTX)
     ).json();
-    expect(quota).toEqual({ cap: 450, usedLast24h: 450, remainingToday: 0 });
+    expect(quota).toEqual({
+      cap: 450,
+      usedLast24h: 450,
+      remainingToday: 0,
+      resumeAt: expect.any(String),
+    });
 
     // The next day (every hit is now 25 hours old) it resumes where it stopped.
     await RateLimit.collection.updateMany(

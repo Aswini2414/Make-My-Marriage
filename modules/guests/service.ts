@@ -194,6 +194,8 @@ export async function listGuests(
     filter.lastInviteSentAt = { $exists: false };
     filter.inviteOpenedAt = { $exists: false };
   }
+  if (query.inviteStatus === "emailed") filter.lastInviteSentAt = { $exists: true };
+  if (query.inviteStatus === "not_emailed") filter.lastInviteSentAt = { $exists: false };
   if (query.q) {
     const text = escapeRegex(query.q);
     const or: Record<string, unknown>[] = [
@@ -219,6 +221,12 @@ export async function listGuests(
       const attending = query.rsvpStatus === "attending";
       filter._id = { $in: await Rsvp.distinct("guestId", { ...answered, attending }) };
     }
+  }
+
+  // Any answer to any event, or none (a guest with no answer is simply absent from `rsvps`).
+  if (query.replyStatus && !query.rsvpStatus) {
+    const replied = await Rsvp.distinct("guestId", { weddingId: wid });
+    filter._id = query.replyStatus === "replied" ? { $in: replied } : { $nin: replied };
   }
 
   const sort: Record<string, 1 | -1> =

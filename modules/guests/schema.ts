@@ -99,7 +99,13 @@ export const listGuestsQuery = z.object({
   q: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
   eventId: z.preprocess(emptyToUndefined, objectId.optional()),
   rsvpStatus: z.preprocess(emptyToUndefined, z.enum(RSVP_STATUSES).optional()),
-  inviteStatus: z.preprocess(emptyToUndefined, z.enum(INVITE_STATUSES).optional()),
+  // `emailed` is sent or opened: an invitation email went out (the Invitations page's tabs).
+  inviteStatus: z.preprocess(
+    emptyToUndefined,
+    z.enum([...INVITE_STATUSES, "emailed", "not_emailed"]).optional(),
+  ),
+  // Any answer to any event, or none at all. Needs no event; ignored when rsvpStatus is given.
+  replyStatus: z.preprocess(emptyToUndefined, z.enum(["replied", "none"]).optional()),
   household: z.preprocess(emptyToUndefined, z.string().trim().max(80).optional()),
   sort: z.preprocess(emptyToUndefined, z.enum(["name", "-createdAt"]).default("name")),
   limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).default(50)),

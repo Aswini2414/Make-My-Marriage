@@ -202,6 +202,13 @@ export const InfoOutlineIcon = strokeIcon(
 );
 /** A navigation arrow, for "Open in Maps". */
 export const NearMeIcon = strokeIcon("M3 11l18-8-8 18-2-8-8-2z");
+export const CopyOutlineIcon = strokeIcon(
+  "M8 8V6a2 2 0 012-2h8a2 2 0 012 2v8a2 2 0 01-2 2h-2M6 8h8a2 2 0 012 2v8a2 2 0 01-2 2H6a2 2 0 01-2-2v-8a2 2 0 012-2z",
+);
+export const SendOutlineIcon = strokeIcon("M21 3L10 14M21 3l-7 18-4-8-8-4 19-6z");
+export const RefreshOutlineIcon = strokeIcon(
+  "M4 4v6h6M20 20v-6h-6M20 10A8 8 0 006.3 6.3L4 10m16 4l-2.3 3.7A8 8 0 014 14",
+);
 export const ChevronLeftOutlineIcon = strokeIcon("M15 19l-7-7 7-7");
 export const ChevronRightOutlineIcon = strokeIcon("M9 5l7 7-7 7");
 export const PlusOutlineIcon = strokeIcon("M12 4v16m8-8H4");

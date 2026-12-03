@@ -38,7 +38,14 @@ export type Dashboard = {
     mine: { total: number; pending: number; overdue: number; next: DashboardTask[] };
   };
   /** What the setup checklist ticks off. */
-  setup: { events: boolean; tasks: boolean; guests: boolean; team: boolean };
+  setup: {
+    events: boolean;
+    tasks: boolean;
+    guests: boolean;
+    team: boolean;
+    /** A send of invitations or reminders has finished. */
+    invitations: boolean;
+  };
   /** Admins only: who has been invited and has not joined yet. */
   pendingInviteNames?: string[];
 };

@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 import { GuestsView } from "@/components/guests/GuestsView";
 import { pageMember } from "@/lib/page-access";
 import { listEvents } from "@/modules/events/service";
-import { PAGE_SIZE, parseGuestFilters, walkToPage } from "@/modules/guests/format";
+import {
+  dropUnknownEvent,
+  PAGE_SIZE,
+  parseGuestFilters,
+  replyParams,
+  walkToPage,
+} from "@/modules/guests/format";
 import { listGuestsQuery } from "@/modules/guests/schema";
 import { guestSummary, listGuests, listHouseholds } from "@/modules/guests/service";
 
@@ -25,17 +31,14 @@ export default async function GuestsPage({ searchParams }: PageProps<"/guests">)
     guestSummary(wedding.id),
     listHouseholds(wedding.id),
   ]);
-  // A link to an event that has since been deleted shows the whole list, not an empty one.
-  const asked =
-    parsed.eventId && !events.some((e) => e.id === parsed.eventId)
-      ? { ...parsed, eventId: undefined }
-      : parsed;
+  const asked = dropUnknownEvent(parsed, events);
 
   const queryFor = (cursor?: string) =>
     listGuestsQuery.parse({
       q: asked.q,
       eventId: asked.eventId,
       household: asked.household,
+      ...replyParams(asked),
       limit: PAGE_SIZE,
       cursor,
     });

@@ -87,7 +87,13 @@ describe("GET /api/dashboard", () => {
       overdue: 0,
       mine: { total: 0, pending: 0, overdue: 0, next: [] },
     });
-    expect(d.setup).toEqual({ events: false, tasks: false, guests: false, team: false });
+    expect(d.setup).toEqual({
+      events: false,
+      tasks: false,
+      guests: false,
+      team: false,
+      invitations: false,
+    });
     expect(d.pendingInviteNames).toEqual([]);
     expect(d).not.toHaveProperty("pendingInvites");
   });

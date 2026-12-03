@@ -456,7 +456,8 @@ All guest endpoints need **Member** access.
 | `q` | Search name, email, phone or household. Case-insensitive; a phone search ignores spaces, so `98480` finds `+91 98480 12345` |
 | `eventId` | Only guests invited to this event |
 | `rsvpStatus` | `attending`, `declined` or `not_replied`. Needs `eventId` (400 otherwise). For that event: `attending` and `declined` are guests whose answer says so, `not_replied` is invited guests with no answer |
-| `inviteStatus` | `not_sent`, `sent` or `opened` |
+| `inviteStatus` | `not_sent`, `sent` or `opened`; or `emailed` (an invitation email was sent) or `not_emailed` (none was sent, even if a link shared by hand was opened). The Invitations page uses `emailed` and `not_emailed` |
+| `replyStatus` | `replied` (answered at least one event) or `none` (answered nothing). Needs no event. Ignored when `rsvpStatus` is given |
 | `household` | Exact household name |
 | `sort` | `name` (default) or `-createdAt` |
 | `limit`, `cursor` | Pagination. The cursor is opaque: it remembers the last guest of the page and the sort order, so guests added or deleted meanwhile cannot repeat or skip a row. A cursor is only valid with the `sort` it came from (else 400 on `cursor`) |
@@ -569,11 +570,13 @@ All invitation endpoints need **Member** access. Sending works in batches that t
 | POST | `/api/invitations/sends/:id/next` | Send the next batch |
 | POST | `/api/invitations/sends/:id/retry-failed` | Try failed addresses again |
 | POST | `/api/invitations/sends/:id/cancel` | Stop a send |
-| GET | `/api/invitations/quota` | Emails left today under the daily cap |
+| GET | `/api/invitations/quota` | Emails left today under the daily cap, and when a place opens |
+| GET | `/api/invitations/summary` | The numbers on the Invitations page |
+| POST | `/api/invitations/audience` | How many emails a send would make (nothing is sent) |
 
 ### GET /api/invitations/preview
 
-`?guestId=…&kind=invite` or `kind=reminder`. Returns `{ "subject": "…", "html": "…" }`, built from the English template with that guest's events and link. The page shows it before sending.
+`?guestId=…&kind=invite` or `kind=reminder`, and optionally `&eventId=…` to show only that event, as a send of one event would (400 `fields.guestId` if the guest isn't invited to it). Returns `{ "subject": "…", "html": "…" }`, built from the English template with that guest's events and link. The page shows it before sending.
 
 ### POST /api/invitations/test
 
@@ -615,6 +618,8 @@ Sends the preview to the member's own email, with "\[Test\]" in the subject. Ret
 
 Sends the next 20 emails. The browser calls this repeatedly until `status` is no longer `in_progress`.
 
+400 `VALIDATION_FAILED` with `fields.cutoff` once the RSVP cut-off day has passed and the send still has guests to email: nothing is sent and the send keeps its status, so it carries on after the cut-off is changed. A send with nobody left may still finish.
+
 ```json
 {
   "send": { "id": "…", "status": "in_progress", "total": 400, "sent": 260, "failed": 2 },
@@ -638,17 +643,44 @@ Calling `next` on a paused send resumes it once the cap allows; while the cap is
 
 ### GET /api/invitations/sends/:id
 
-Returns the same `send` object, plus `failedGuests`: `[ { "id": "…", "name": "…", "email": "…" } ]`.
+Returns the same `send` object, plus `failedGuests`: `[ { "id": "…", "name": "…", "email": "…", "reason": "rejected" } ]`. `reason` is `no_email` (the guest lost their address after the send began), `rejected` (the mail server refused the address) or `failed` (anything else). It is our own wording, never the provider's text. Retrying clears the reasons.
 
 ### POST /api/invitations/sends/:id/retry-failed
 
-Moves failed guests back into the queue and sets the status to `in_progress`. The browser then calls `next` again.
+Moves failed guests back into the queue and sets the status to `in_progress`. The browser then calls `next` again. 400 `VALIDATION_FAILED` with `fields.cutoff` after the RSVP cut-off day; the failed guests stay listed.
 
 ### GET /api/invitations/quota
 
 ```json
-{ "cap": 450, "usedLast24h": 260, "remainingToday": 190 }
+{ "cap": 90, "usedLast24h": 90, "remainingToday": 0,
+  "resumeAt": "2027-01-13T04:00:00.000Z", "devRedirect": "me@example.org" }
 ```
+
+- `cap` is `EMAIL_DAILY_CAP`: the page reads it from here, never from a constant.
+- `resumeAt` is when a place opens again: the moment the oldest email still counted leaves the 24-hour window (worked out from the hits already recorded). `null` while there is room. The page shows it in the viewer's local time.
+- `devRedirect` is present only while `EMAIL_DEV_REDIRECT` is in effect (never in production): every email then goes to that one address, and the send drawer says so.
+- `POST .../next` answers with the same object under `quota`.
+- A `send` that is `paused_daily_limit` carries `pauseReason`: `daily_cap` (our cap; `resumeAt` says when a place opens) or `provider_limit` (the email provider's own daily or monthly allowance; our count may still have room, `resumeAt` is null and we cannot tell when theirs reopens).
+- 409 `SEND_BUSY` carries a `Retry-After` header: how long the current claim still has.
+- `guestFilter.inviteStatus` also takes `not_emailed`, which the send drawer uses for "everyone not yet invited".
+
+### GET /api/invitations/summary
+
+```json
+{
+  "guests": 412, "invited": 396, "sent": 312, "replied": 187, "notReplied": 209,
+  "weddingDate": "2027-02-14", "rsvpCutoffDate": "2027-01-20", "rsvpOpen": true,
+  "anySendCompleted": true,
+  "events": [ { "id": "…", "name": "Haldi", "date": "2027-02-13", "time": "10:00",
+                "invited": 86, "attending": 68, "headcount": 140, "declined": 6, "notReplied": 12 } ]
+}
+```
+
+The numbers come from the same counting code as the dashboard, so they always agree. `replied` is attending plus declined (each guest once); `notReplied` is invited guests who answered nothing; `headcount` is people coming. No guest names, emails or links.
+
+### POST /api/invitations/audience
+
+`{ "kind": "invite", "eventIds"?: ["…"], "guestIds"?: ["…"] }` → `{ "notYetInvited": { "recipients": 84, "skippedNoEmail": 12 }, "notReplied": { … }, "chosen"?: { … } }`. The counts the send drawer shows beside each recipient option, worked out by the same code that starts a send, so the promise and the result cannot differ. `chosen` is for the given `guestIds` under the given `kind`. It sends and saves nothing.
 
 ## Money
 

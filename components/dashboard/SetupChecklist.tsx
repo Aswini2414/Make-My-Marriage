@@ -5,6 +5,7 @@ import {
   ChecklistIcon,
   NavEventsIcon,
   NavGuestsIcon,
+  NavInvitationsIcon,
   NavMembersIcon,
 } from "@/components/icons";
 import { type SetupItem, setupItems, showChecklist } from "@/modules/dashboard/format";
@@ -14,6 +15,7 @@ const icons: Record<SetupItem["key"], typeof NavEventsIcon> = {
   events: NavEventsIcon,
   tasks: ChecklistIcon,
   guests: NavGuestsIcon,
+  invitations: NavInvitationsIcon,
   team: NavMembersIcon,
 };
 

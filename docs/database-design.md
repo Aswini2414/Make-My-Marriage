@@ -228,6 +228,8 @@ One batched send of invitations or reminders, with its progress.
 | `guestIds` | \[ObjectId\] | Yes | Every guest to email, fixed when the send starts. Guests without an email are left out up front. A separate optional Date field, lockedUntil, is set for one minute while a batch is sending, so only one batch runs at a time |
 | `sentGuestIds` | \[ObjectId\] | Yes | Default empty. Guests emailed so far |
 | `failedGuestIds` | \[ObjectId\] | Yes | Default empty. Guests whose email failed |
+| `pauseReason` | String | No | `daily_cap` or `provider_limit`. Set only while paused |
+| `failedReasons` | \[{ guestId, reason }\] | Yes | Default empty. Why each failed guest failed: `no_email`, `rejected` or `failed`. Our own wording, never the provider's text. Cleared by retry |
 | `status` | String | Yes | `in_progress`, `paused_daily_limit`, `completed` or `cancelled` |
 | `startedBy` | ObjectId | Yes | Refers to `users` |
 | `completedAt` | Date | No | Set when the status becomes `completed` |

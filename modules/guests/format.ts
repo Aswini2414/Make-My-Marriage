@@ -11,11 +11,17 @@ export const IMPORT_MAX_ROWS = 2000;
 
 // ---- filters in the address bar ----
 
+/** The "Replied" filter. Attending and declined are answers to one event, so they need an event. */
+export const REPLY_FILTERS = ["none", "attending", "declined"] as const;
+export type ReplyFilter = (typeof REPLY_FILTERS)[number];
+
 export type GuestFilters = {
   /** Search text (name, phone or email). */
   q: string;
   eventId?: string;
   household?: string;
+  /** No reply, attending or declined. */
+  reply?: ReplyFilter;
   /** 1-based. */
   page: number;
 };
@@ -29,12 +35,33 @@ export function parseGuestFilters(params: Params): GuestFilters {
   const page = Number(params.get("page"));
   const event = params.get("event");
   const household = params.get("household")?.trim();
+  const reply = params.get("reply");
+  const hasEvent = !!event && /^[0-9a-f]{24}$/i.test(event);
   return {
     q: (params.get("q") ?? "").slice(0, 100),
     ...(event && /^[0-9a-f]{24}$/i.test(event) ? { eventId: event } : {}),
     ...(household ? { household: household.slice(0, 80) } : {}),
+    // Attending and declined mean nothing without an event, so they are dropped.
+    ...(reply === "none" || ((reply === "attending" || reply === "declined") && hasEvent)
+      ? { reply }
+      : {}),
     page: Number.isInteger(page) && page >= 1 && page <= 10_000 ? page : 1,
   };
+}
+
+/**
+ * A link to an event that has since been deleted shows the whole list, not an empty one. Attending
+ * and declined belong to that event, so they go with it; "no reply" still means something.
+ */
+export function dropUnknownEvent(
+  filters: GuestFilters,
+  events: readonly { id: string }[],
+): GuestFilters {
+  if (!filters.eventId || events.some((e) => e.id === filters.eventId)) return filters;
+  const rest = { ...filters };
+  delete rest.eventId;
+  if (rest.reply !== "none") delete rest.reply;
+  return rest;
 }
 
 /** The address-bar form of the filters; defaults are left out. */
@@ -43,13 +70,14 @@ export function guestFiltersToQuery(filters: GuestFilters): string {
   if (filters.q.trim()) params.set("q", filters.q.trim());
   if (filters.eventId) params.set("event", filters.eventId);
   if (filters.household) params.set("household", filters.household);
+  if (filters.reply) params.set("reply", filters.reply);
   if (filters.page > 1) params.set("page", String(filters.page));
   return params.toString();
 }
 
 /** Whether anything narrows the list. The page number alone does not count. */
 export function hasActiveGuestFilters(filters: GuestFilters): boolean {
-  return !!filters.q.trim() || !!filters.eventId || !!filters.household;
+  return !!filters.q.trim() || !!filters.eventId || !!filters.household || !!filters.reply;
 }
 
 /** The query string for GET /api/guests. */
@@ -58,8 +86,21 @@ export function listQuery(filters: GuestFilters, cursor?: string): string {
   if (filters.q.trim()) params.set("q", filters.q.trim());
   if (filters.eventId) params.set("eventId", filters.eventId);
   if (filters.household) params.set("household", filters.household);
+  for (const [key, value] of Object.entries(replyParams(filters))) params.set(key, value);
   if (cursor) params.set("cursor", cursor);
   return params.toString();
+}
+
+/**
+ * The API filter for the "Replied" choice. With an event, "no reply" is that event's
+ * `rsvpStatus=not_replied`; without one it is `replyStatus=none` (no answer to any event).
+ */
+export function replyParams(
+  filters: Pick<GuestFilters, "reply" | "eventId">,
+): Record<string, string> {
+  if (!filters.reply) return {};
+  if (!filters.eventId) return filters.reply === "none" ? { replyStatus: "none" } : {};
+  return { rsvpStatus: filters.reply === "none" ? "not_replied" : filters.reply };
 }
 
 // ---- paging with keyset cursors ----

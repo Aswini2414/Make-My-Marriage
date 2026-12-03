@@ -7,11 +7,11 @@ import {
   taskProgress,
 } from "@/modules/dashboard/format";
 
-const none = { events: false, tasks: false, guests: false, team: false };
+const none = { events: false, tasks: false, guests: false, team: false, invitations: false };
 
 describe("setup checklist", () => {
   it("starts with nothing ticked and ticks from real data", () => {
-    expect(setupItems(none).map((i) => i.done)).toEqual([false, false, false, false]);
+    expect(setupItems(none).map((i) => i.done)).toEqual([false, false, false, false, false]);
     const items = setupItems({ ...none, events: true, tasks: true });
     expect(items.filter((i) => i.done).map((i) => i.key)).toEqual(["events", "tasks"]);
   });
@@ -21,6 +21,7 @@ describe("setup checklist", () => {
       "/events",
       "/tasks",
       "/guests",
+      "/invitations",
       "/members",
     ]);
   });
@@ -30,16 +31,24 @@ describe("setup checklist", () => {
     expect(showChecklist(setupItems({ ...none, events: true, tasks: true }))).toBe(true);
     // Guests are built, so "Add your guests" keeps the checklist open until a guest exists.
     expect(
-      showChecklist(setupItems({ events: true, tasks: true, guests: false, team: true })),
+      showChecklist(setupItems({ ...none, events: true, tasks: true, guests: false, team: true })),
     ).toBe(true);
     expect(
       setupItems({ ...none, guests: true })
         .filter((i) => i.done)
         .map((i) => i.key),
     ).toEqual(["guests"]);
-    expect(showChecklist(setupItems({ events: true, tasks: true, guests: true, team: true }))).toBe(
-      false,
-    );
+    expect(
+      showChecklist(
+        setupItems({ events: true, tasks: true, guests: true, team: true, invitations: false }),
+      ),
+    ).toBe(true);
+    // Sending invitations is part of the list now: it stays open until a send has finished.
+    expect(
+      showChecklist(
+        setupItems({ events: true, tasks: true, guests: true, team: true, invitations: true }),
+      ),
+    ).toBe(false);
   });
 });
 

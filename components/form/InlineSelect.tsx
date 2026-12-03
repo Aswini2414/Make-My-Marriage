@@ -1,6 +1,6 @@
 import { KeyboardArrowDownIcon } from "@/components/icons";
 
-export type InlineOption = { value: string; label: string };
+export type InlineOption = { value: string; label: string; disabled?: boolean };
 
 type Props = {
   /** The small word before the choice, such as "Event:". */
@@ -28,7 +28,7 @@ export function InlineSelect({ label, value, options, onChange }: Props) {
         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
       >
         {options.map((o) => (
-          <option key={o.value} value={o.value}>
+          <option key={o.value} value={o.value} disabled={o.disabled}>
             {o.label}
           </option>
         ))}

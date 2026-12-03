@@ -55,6 +55,54 @@ function NotStartedCard({
   );
 }
 
+/**
+ * The RSVP card: replies so far, each guest counted once (attending, declined, not replied, out
+ * of the guests invited). Before anyone is invited it says where to start.
+ */
+function RsvpCard({ overall }: { overall: Dashboard["rsvp"]["overall"] }) {
+  if (overall.invited === 0) {
+    return (
+      <NotStartedCard
+        label="RSVP"
+        note="Add guests to events, then send invitations"
+        href="/invitations"
+        action="Open Invitations"
+      />
+    );
+  }
+  const small = [
+    { label: "Invited", value: overall.invited },
+    { label: "Declined", value: overall.declined },
+    { label: "Not replied", value: overall.notReplied },
+  ];
+  return (
+    <div className={card}>
+      <div>
+        <span className={`${cardLabel} text-ink-secondary`}>RSVP</span>
+        <div className="mt-2 flex items-baseline gap-2">
+          <span className="font-display text-3xl leading-none text-ink lg:text-[38px]">
+            {overall.attending}
+          </span>
+          <span className="text-xs text-ink-secondary">of {overall.invited} attending</span>
+        </div>
+        <dl className="mt-3 grid grid-cols-3 gap-2 text-[11px] text-ink-secondary">
+          {small.map((r) => (
+            <div key={r.label}>
+              <dd className="text-sm font-medium text-ink">{r.value}</dd>
+              <dt>{r.label}</dt>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="mt-3 border-t border-border/40 pt-3 text-[11px]">
+        <Link href="/invitations" className="tap-area font-medium text-plum hover:underline">
+          View invitations
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 /** The top row: countdown, RSVP, total spent and task progress. */
 export function StatCards({ data }: { data: Dashboard }) {
   const { wedding, tasks } = data;
@@ -76,8 +124,7 @@ export function StatCards({ data }: { data: Dashboard }) {
         <p className="mt-4 text-[11px] text-surface/70">{formatDateWithDay(wedding.weddingDate)}</p>
       </div>
 
-      {/* TODO(Phase 4C): show the counts here. `data.rsvp` is real now (`overall` and `byEvent`). */}
-      <NotStartedCard label="RSVP" note="Send invitations to see replies here" href="/guests" />
+      <RsvpCard overall={data.rsvp.overall} />
 
       {/* TODO(Phase 5): show the total here once `data.money` is not null. */}
       <NotStartedCard

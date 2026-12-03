@@ -7,6 +7,7 @@ import { FormBanner } from "@/components/form/FormBanner";
 import { PlusBoldIcon, UploadIcon } from "@/components/icons";
 import { getJson, postJson } from "@/lib/api-client";
 import {
+  dropUnknownEvent,
   type FetchPage,
   type GuestFilters as Filters,
   guestEventNames,
@@ -172,12 +173,7 @@ export function GuestsView({
   /** Follows an address-bar change this page did not make itself (Back, or a link to /guests). */
   const syncFromUrl = useCallback(
     (search: string) => {
-      const parsed = parseGuestFilters(new URLSearchParams(search));
-      // A link to an event that has since been deleted shows the whole list.
-      const current =
-        parsed.eventId && !events.some((e) => e.id === parsed.eventId)
-          ? { ...parsed, eventId: undefined }
-          : parsed;
+      const current = dropUnknownEvent(parseGuestFilters(new URLSearchParams(search)), events);
       if (guestFiltersToQuery(current) === guestFiltersToQuery(filtersRef.current)) return;
       filtersRef.current = current;
       setFilters(current);
@@ -354,8 +350,20 @@ export function GuestsView({
             household={filters.household}
             events={events}
             households={households}
+            reply={filters.reply}
             onQuery={changeQuery}
-            onEvent={(eventId) => apply({ ...filters, eventId: eventId || undefined, page: 1 })}
+            onEvent={(eventId) =>
+              apply({
+                ...filters,
+                eventId: eventId || undefined,
+                // Attending and declined belong to an event: without one only "no reply" stays.
+                reply: eventId || filters.reply === "none" ? filters.reply : undefined,
+                page: 1,
+              })
+            }
+            onReply={(reply) =>
+              apply({ ...filters, reply: (reply as Filters["reply"]) || undefined, page: 1 })
+            }
             onHousehold={(household) =>
               apply({ ...filters, household: household || undefined, page: 1 })
             }

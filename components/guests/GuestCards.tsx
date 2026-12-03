@@ -1,6 +1,7 @@
 "use client";
 
 import { RowMenu } from "@/components/ui/RowMenu";
+import { repliesText } from "@/modules/invitations/format";
 import { guestEventNames } from "@/modules/guests/format";
 import { DuplicateTag, EventChips } from "./GuestParts";
 import type { GuestListProps } from "./GuestTable";
@@ -37,6 +38,9 @@ export function GuestCards({
                 <span className="min-w-0 truncate text-sm font-medium text-ink">{guest.name}</span>
                 {guest.duplicate && <DuplicateTag />}
               </div>
+              {guest.rsvp.replied > 0 && (
+                <p className="mt-0.5 text-[11px] text-plum">{repliesText(guest.rsvp)}</p>
+              )}
               {(guest.relation || guest.household) && (
                 <p className="mt-0.5 text-xs break-words text-ink-secondary">
                   {[guest.relation, guest.household].filter(Boolean).join(" · ")}
