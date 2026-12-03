@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 3, 2026 (Phase 4, step 4C) · **Branch:** `dev` · **Last feature commit:** Phase 4, step 4B and the email work (see `git log`); step 4C, the Invitations page, is in the working tree and **not committed yet** (kept for testing and review).
+**Last updated:** Dec 3, 2026 (Phase 4, step 4C) · **Branch:** `dev` · **Last feature commit:** `22c6f7d` (Phase 4, step 4C)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -90,6 +90,8 @@ A review of the uncommitted 4C work reported ten problems; all are fixed.
 Not verified: copy link on a real iPhone or Safari (checked in Chrome and with a unit test of the ordering).
 
 ### Phase 4, step 4C: the Invitations page, RSVP in Guests and the dashboard
+
+Commit `22c6f7d`, which also holds the three fix rounds above. The Next.js 16.4.6 upgrade is `d841e0f`.
 
 - `/invitations` follows the Stitch screen "Desktop Invitations (All States)" with the app's own sidebar and header. Header "Your *invitations*" and "Send invitations"; a banner "Send in progress. {n} of {total} sent." with **Resume** whenever a send is unfinished (any Admin or Manager, on page load); four stat cards; the RSVP cut-off card with an inline "Change" (saves through `PATCH /api/wedding`, the API's message is shown); "Replies by event" with a thin bar and a link to the event's guests; the guest status list (tabs All, Not sent, Sent no reply, Replied; search; Next and Previous by cursor; stacked cards on phones) with the row menu Copy invitation link, Send again and Regenerate link. "Add events and guests first" when either is missing.
 - **Send drawer** (560px): Invitation or Reminder, all events or one (the app `Select`), recipients (not yet invited, not replied, or chosen guests from a searchable checklist), live counts from `POST /api/invitations/audience` (the same code Start uses), the no-email note, "About {n} emails. Your daily limit is {cap}." (the cap comes from the API), "Send {n} invitations / reminders". The RSVP cut-off error sits beside the button with a link to the cut-off card. "Preview email" shows the 4A preview in an `<iframe sandbox="">` (no scripts, no same-origin, no navigation). A development banner appears while `EMAIL_DEV_REDIRECT` is in effect.
