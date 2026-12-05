@@ -446,6 +446,7 @@ All guest endpoints need **Member** access.
 
 - `inviteStatus` is worked out on read: `not_sent`, `sent` or `opened`.
 - `rsvp` counts how many of the guest's events have an answer. `answers` lists those answers (an event with no answer is absent: not replied). `reminderCount` and `lastReminderSentAt` say how many reminders the guest has had and when the last one went out.
+- `gifts` is the number of gifts recorded from this guest in Money, left out when there are none. The guest delete confirmation shows it.
 - In `GET /api/guests` only, a row may also have `"duplicate": true`: another guest in this wedding has the same email or phone (the Guests page shows "Possible duplicate").
 - The token itself is never in this object. It's only returned by `GET /api/guests/:id/link`.
 
@@ -694,9 +695,11 @@ All Money endpoints need **Member** access.
 | PATCH | `/api/expenses/:id` | Update an expense |
 | DELETE | `/api/expenses/:id` | Delete an expense and its receipt |
 | GET | `/api/expenses/summary` | Total spent, and totals by category, event and payer |
+| GET | `/api/expenses/payers` | Names already used in "paid by", for suggestions |
 | GET | `/api/expenses/export` | Download the log as an Excel file |
 | GET | `/api/gifts` | Gift list, paginated |
 | POST | `/api/gifts` | Record a gift |
+| GET | `/api/gifts/:id` | One gift |
 | PATCH | `/api/gifts/:id` | Update a gift or mark the return gift done |
 | DELETE | `/api/gifts/:id` | Delete a gift |
 | GET | `/api/gifts/summary` | Total cash, gift count and return gifts pending |
@@ -724,6 +727,14 @@ All Money endpoints need **Member** access.
 
 `GET /api/expenses/:id` adds `receiptUrl`, a signed view link valid for 1 hour.
 
+- `eventName` is added to the object when it has an event.
+- `amountPaise` is a whole number from 1 to 100,000,000,000 (₹100 crore). A fraction of a paisa is refused, never rounded.
+- `date` is a real day from 5 years back to 10 ahead.
+- `category` is one of `venue`, `catering`, `decoration`, `photography_video`, `clothing`, `jewellery`, `makeup_mehendi`, `music_entertainment`, `invitations_printing`, `gifts_return_gifts`, `priest_rituals`, `travel`, `other`. `mode` is `cash`, `upi`, `card` or `bank_transfer`.
+- Until receipts are built (step 5D), `receiptKey` is ignored, `receiptUrl` is not returned and deleting an expense has no file to delete.
+- Until vendors are built (Phase 6), any `vendorId` in a create or update is a 400 on `vendorId`.
+- An `eventId` that is not this wedding's is a 400 on `eventId`.
+
 ### GET /api/expenses
 
 | Query | Meaning |
@@ -731,11 +742,13 @@ All Money endpoints need **Member** access.
 | `category` | One category |
 | `eventId` | One event |
 | `vendorId` | One vendor |
+| `mode` | One payment mode |
+| `paidBy` | One payer, exactly as typed |
 | `from`, `to` | Date range, `YYYY-MM-DD`, inclusive |
 | `q` | Search description, paid by and note |
 | `limit`, `cursor` | Pagination |
 
-Returns `{ "items": [ … ], "nextCursor": "…", "totalPaise": 125000000 }`. `totalPaise` is the sum for the current filters, not only this page.
+Returns `{ "items": [ … ], "nextCursor": "…", "totalPaise": 125000000 }`. `totalPaise` is the sum for the current filters, not only this page. Newest `date` first; the cursor is opaque.
 
 ### POST /api/expenses
 
@@ -756,11 +769,19 @@ Takes the expense object without `id` and `createdBy`. `amountPaise`, `date`, `c
 }
 ```
 
-Each list is sorted by total, largest first.
+Each list is sorted by total, largest first. Expenses with no event are one line, `{ "eventId": null, "name": "No event" }`. The summary always covers the whole wedding.
+
+### GET /api/expenses/payers
+
+`{ "items": ["Anil", "Ravi's father"] }`: each name used in `paidBy`, once, sorted ignoring case.
 
 ### GET /api/expenses/export
 
-Returns an `.xlsx` file with the same filters as the list. Amounts are in rupees in the file, with a total row at the bottom.
+Returns an `.xlsx` file with the same filters as the list (paging is ignored), named `make-my-marriage-expenses-YYYY-MM-DD.xlsx`. Dates are real date cells, amounts are numbers in rupees with Indian grouping, and a total row is at the bottom. Columns: Date, Category, Description, Amount (₹), Event, Paid by, Payment mode, Note, Recorded by. Text cells go through `safeCell`; the file holds no formulas.
+
+At most 5,000 rows: more is a 400 `VALIDATION_FAILED` (`fields.filters`) asking to narrow the filters, so a total never covers only part of the log.
+
+`GET /api/gifts/export` is the same for gifts (`make-my-marriage-gifts-YYYY-MM-DD.xlsx`), with columns Recorded on (the day in India), Giver, Cash (₹), Item, Event, Return gift, Return gift done, Note, and a cash total.
 
 ### The gift object
 
@@ -774,19 +795,25 @@ Returns an `.xlsx` file with the same filters as the list. Amounts are in rupees
   "eventId": "…",
   "returnGift": "Silk saree",
   "returnGiftDone": false,
-  "note": ""
+  "note": "Blessed the couple",
+  "createdAt": "2027-01-20T10:00:00.000Z"
 }
 ```
 
 - `POST /api/gifts` needs `giverName`, plus `cashPaise` or `itemDescription` or both. 400 `GIFT_EMPTY` if both are missing.
 - When `guestId` is sent without `giverName`, the guest's name is used.
-- `GET /api/gifts` takes `eventId`, `returnGiftDone` and `q`, and returns `totalCashPaise` for the filters.
+- `GET /api/gifts` takes `eventId`, `returnGiftDone` (`true` or `false`), `q` (giver, item, return gift and note), `limit` and `cursor`, newest recorded first, and returns `totalCashPaise` for the filters.
+- `POST` and `PATCH /api/gifts/:id` answer `{ "gift": { … } }` (201 for `POST`). `cashPaise` follows the expense amount rule. A `PATCH` that would leave neither cash nor an item is 400 `GIFT_EMPTY`.
+- A gift keeps its own copy of the giver's name. A `PATCH` that picks another guest without `giverName` takes that guest's name; `guestId: null` unlinks and keeps the name.
+- A `guestId` or `eventId` that is not this wedding's is a 400 on that field.
 
 ### GET /api/gifts/summary
 
 ```json
-{ "totalCashPaise": 45000000, "giftCount": 210, "itemCount": 64, "returnGiftsPending": 38 }
+{ "totalCashPaise": 45000000, "giftCount": 210, "itemCount": 64, "returnGiftsDone": 172, "returnGiftsPending": 38 }
 ```
+
+`returnGiftsPending` counts every gift whose return gift is not marked done, so done plus pending is `giftCount`.
 
 ### POST /api/files/upload-url
 

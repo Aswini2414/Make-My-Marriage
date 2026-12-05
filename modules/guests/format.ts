@@ -167,13 +167,16 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
  * "Invited to 3 events (Haldi, Mehendi, Muhurtham). Their 2 RSVPs will be deleted." for the
  * delete confirmation. `rsvps` is how many answers the guest has given.
  */
-export function deleteImpactLine(names: string[], rsvps = 0): string {
+export function deleteImpactLine(names: string[], rsvps = 0, gifts = 0): string {
   const invited =
     names.length === 0
       ? "Not invited to any events yet."
       : `Invited to ${plural(names.length, "event")} (${names.join(", ")}).`;
-  if (rsvps === 0) return invited;
-  return `${invited} Their ${rsvps === 1 ? "RSVP" : `${rsvps} RSVPs`} will be deleted too.`;
+  const answers =
+    rsvps === 0 ? "" : ` Their ${rsvps === 1 ? "RSVP" : `${rsvps} RSVPs`} will be deleted too.`;
+  const kept =
+    gifts === 0 ? "" : ` ${plural(gifts, "gift")} from them will be kept, under their name.`;
+  return `${invited}${answers}${kept}`;
 }
 
 // ---- import review ----

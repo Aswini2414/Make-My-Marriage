@@ -9,6 +9,7 @@ import "@/modules/events/model";
 import "@/modules/guests/model";
 import "@/modules/invitations/model";
 import "@/modules/members/model";
+import "@/modules/money/model";
 import "@/modules/qr/model";
 import "@/modules/rsvp/model";
 import "@/modules/tasks/model";

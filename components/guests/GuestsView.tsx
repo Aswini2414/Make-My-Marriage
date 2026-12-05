@@ -482,6 +482,7 @@ export function GuestsView({
                 name: deleting.guest.name,
                 eventNames: guestEventNames(deleting.guest.eventIds, events),
                 rsvps: deleting.guest.rsvp.replied,
+                gifts: deleting.guest.gifts,
               }
             : { kind: "many" as const, ids: deleting.ids })}
           onClose={() => setDeleting(undefined)}

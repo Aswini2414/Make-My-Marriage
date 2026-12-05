@@ -262,7 +262,7 @@ One line in the expense log.
 | `receiptSizeBytes` | Int | No | Added to `weddings.storageUsedBytes` |
 | `createdBy` | ObjectId | Yes | Refers to `users`. Who recorded it |
 
-**Categories**, defined in code: venue, catering, decoration, photography and video, clothing, jewellery, makeup and mehendi, music and entertainment, invitations and printing, gifts and return gifts, priest and rituals, travel, other.
+**Categories**, defined in code (`modules/money/schema.ts`): venue, catering, decoration, photography and video, clothing, jewellery, makeup and mehendi, music and entertainment, invitations and printing, gifts and return gifts, priest and rituals, travel, other. Stored as `venue`, `catering`, `decoration`, `photography_video`, `clothing`, `jewellery`, `makeup_mehendi`, `music_entertainment`, `invitations_printing`, `gifts_return_gifts`, `priest_rituals`, `travel`, `other`.
 
 ### gifts
 
@@ -273,7 +273,7 @@ One gift or cash amount received.
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
 | `giverName` | String | Yes | 1 to 100 characters. Filled from the guest when `guestId` is set |
 | `guestId` | ObjectId | No | Refers to `guests` |
-| `cashPaise` | Int | No | 1 or more |
+| `cashPaise` | Int | No | 1 to 100,000,000,000 |
 | `itemDescription` | String | No | Up to 200 characters, such as "Silver lamp pair" |
 | `eventId` | ObjectId | No | Refers to `events` |
 | `returnGift` | String | No | Up to 200 characters. What was given back |

@@ -4,6 +4,12 @@ import { invitedCountsByEvent } from "@/modules/guests/counts";
 import { unlinkEvents } from "@/modules/guests/dependents";
 import { Guest } from "@/modules/guests/model";
 import { InvitationSend } from "@/modules/invitations/model";
+import {
+  countEventExpenses,
+  countEventGifts,
+  unlinkEventFromExpenses,
+  unlinkEventFromGifts,
+} from "@/modules/money/dependents";
 import { QrCode } from "@/modules/qr/model";
 import { type RsvpCounts, rsvpCountsByEvent } from "@/modules/rsvp/counts";
 import { Rsvp } from "@/modules/rsvp/model";
@@ -50,9 +56,9 @@ export const eventDependents: Record<ImpactKey, EventDependent> = {
       );
     },
   },
-  // Phase 5: clear eventId on expenses and on gifts.
-  expenses: notBuiltYet,
-  gifts: notBuiltYet,
+  // Money records are kept; only their link to the event is cleared.
+  expenses: { count: countEventExpenses, cleanup: unlinkEventFromExpenses },
+  gifts: { count: countEventGifts, cleanup: unlinkEventFromGifts },
   // Tasks are kept; only their link to the event is cleared.
   tasks: {
     count: ({ weddingId, eventId }) => Task.countDocuments({ weddingId, eventId }),

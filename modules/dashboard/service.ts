@@ -9,6 +9,8 @@ import { hasGuests } from "@/modules/guests/service";
 import { rsvpCountsByEvent, rsvpOverall } from "@/modules/rsvp/counts";
 import { InvitationSend } from "@/modules/invitations/model";
 import { MemberInvite, Membership } from "@/modules/members/model";
+import { sumExpenses } from "@/modules/money/expenses";
+import { sumGiftCash } from "@/modules/money/gifts";
 import { type Actor, listTasks } from "@/modules/tasks/service";
 import { Wedding } from "@/modules/weddings/model";
 import type { Dashboard } from "./types";
@@ -17,6 +19,22 @@ import type { Dashboard } from "./types";
 
 const UPCOMING_EVENTS = 5;
 const NEXT_TASKS = 3;
+
+/**
+ * Total spent and total cash received, for the dashboard's Money card. The card still says "not
+ * started" (`money: null` below) until it is built.
+ */
+export async function getMoneyTotals(
+  weddingId: string,
+): Promise<{ totalSpentPaise: number; totalCashPaise: number }> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  const [totalSpentPaise, totalCashPaise] = await Promise.all([
+    sumExpenses({ weddingId: wid }),
+    sumGiftCash({ weddingId: wid }),
+  ]);
+  return { totalSpentPaise, totalCashPaise };
+}
 
 export async function getDashboard(weddingId: string, actor: Actor): Promise<Dashboard> {
   await connectDb();
@@ -89,7 +107,7 @@ export async function getDashboard(weddingId: string, actor: Actor): Promise<Das
         }),
       })),
     },
-    // TODO(Phase 5): `{ totalSpentPaise }` from the expense log.
+    // Wired up with the Money card: `{ totalSpentPaise }` from getMoneyTotals.
     money: null,
     tasks: {
       total: summary.total,

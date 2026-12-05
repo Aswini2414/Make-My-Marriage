@@ -1,0 +1,65 @@
+import type { ExpenseCategory, PaymentMode } from "./schema";
+
+// The shapes the Money routes answer with. Browser-safe, so the Money page and the server
+// cannot drift apart.
+
+export type ExpenseItem = {
+  id: string;
+  amountPaise: number;
+  date: string;
+  category: ExpenseCategory;
+  description?: string;
+  eventId?: string;
+  eventName?: string;
+  vendorId?: string;
+  paidBy: string;
+  mode: PaymentMode;
+  note?: string;
+  createdBy: { id: string; name: string };
+};
+
+export type ExpenseList = {
+  items: ExpenseItem[];
+  nextCursor?: string;
+  /** The sum for the current filters, not only this page. */
+  totalPaise: number;
+};
+
+export type ExpenseSummary = {
+  totalPaise: number;
+  byCategory: { category: ExpenseCategory; totalPaise: number }[];
+  /** Expenses with no event are one line with `eventId: null`. */
+  byEvent: { eventId: string | null; name: string; totalPaise: number }[];
+  byPaidBy: { paidBy: string; totalPaise: number }[];
+};
+
+export type GiftItem = {
+  id: string;
+  giverName: string;
+  guestId?: string;
+  cashPaise?: number;
+  itemDescription?: string;
+  eventId?: string;
+  eventName?: string;
+  returnGift?: string;
+  returnGiftDone: boolean;
+  note?: string;
+  createdAt: string;
+};
+
+export type GiftList = {
+  items: GiftItem[];
+  nextCursor?: string;
+  /** The cash for the current filters, not only this page. */
+  totalCashPaise: number;
+};
+
+export type GiftSummary = {
+  totalCashPaise: number;
+  giftCount: number;
+  /** Gifts with an item described. */
+  itemCount: number;
+  returnGiftsDone: number;
+  /** Every gift whose return gift is not marked done. */
+  returnGiftsPending: number;
+};

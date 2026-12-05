@@ -120,6 +120,12 @@ describe("table cell helpers", () => {
     );
     expect(deleteImpactLine(["Haldi"])).toBe("Invited to 1 event (Haldi).");
     expect(deleteImpactLine([])).toBe("Not invited to any events yet.");
+    expect(deleteImpactLine([], 0, 1)).toBe(
+      "Not invited to any events yet. 1 gift from them will be kept, under their name.",
+    );
+    expect(deleteImpactLine(["Haldi"], 1, 2)).toBe(
+      "Invited to 1 event (Haldi). Their RSVP will be deleted too. 2 gifts from them will be kept, under their name.",
+    );
   });
 
   it("words the range under the list", () => {

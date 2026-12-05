@@ -8,6 +8,12 @@ const rupees = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 });
 
+/** The largest single amount we accept: ₹100 crore. */
+export const MAX_AMOUNT_PAISE = 100_000_000_000;
+
+/** Paise as a number of rupees, for a spreadsheet cell. Never use it for adding up. */
+export const paiseToRupees = (paise: number): number => paise / 100;
+
 /** 8000000 → "₹80,000"; 1100100 → "₹11,001". Paise are shown only when not zero. */
 export function formatPaise(paise: number): string {
   return rupees.format(paise / 100);

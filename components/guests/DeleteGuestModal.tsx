@@ -16,6 +16,8 @@ type Props =
       eventNames: string[];
       /** How many events the guest has answered. */
       rsvps: number;
+      /** How many gifts are recorded from them. */
+      gifts?: number;
       onClose: () => void;
       onDeleted: () => void;
     }
@@ -78,7 +80,7 @@ export function DeleteGuestModal(props: Props) {
       {props.kind === "one" && (
         <p className="mt-5 flex items-start gap-3 rounded-input border border-border bg-ivory p-4 text-xs leading-relaxed text-ink">
           <EventIcon className="mt-0.5 shrink-0 text-base text-ink-secondary" />
-          <span>{deleteImpactLine(props.eventNames, props.rsvps)}</span>
+          <span>{deleteImpactLine(props.eventNames, props.rsvps, props.gifts)}</span>
         </p>
       )}
       {error && <FormBanner className="mt-4">{error}</FormBanner>}

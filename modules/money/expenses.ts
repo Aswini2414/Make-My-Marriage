@@ -1,0 +1,285 @@
+import "server-only";
+import type { ClientSession, Types } from "mongoose";
+import { connectDb, inTransaction } from "@/lib/db";
+import { ApiError } from "@/lib/errors";
+import { toObjectId } from "@/lib/ids";
+import { User } from "@/modules/auth/model";
+import { Event } from "@/modules/events/model";
+import { decodeCursor, encodeCursor, eventNames, linkEvent, searchIn } from "./links";
+import { Expense, type ExpenseAttrs } from "./model";
+import {
+  CATEGORY_MESSAGE,
+  type CreateExpenseInput,
+  EXPENSE_CATEGORIES,
+  type ExpenseCategory,
+  type ExpenseFilters,
+  type ListExpensesQuery,
+  type UpdateExpenseInput,
+} from "./schema";
+import type { ExpenseItem, ExpenseList, ExpenseSummary } from "./types";
+
+// The expense log. Every function takes weddingId first and filters by it; a missing id and
+// another wedding's id both answer 404.
+//
+// Logging: never write an amount, a name or a note anywhere. Ids and counts only.
+
+export type ExpenseDoc = ExpenseAttrs & { _id: Types.ObjectId };
+
+function assertCategory(category: string): asserts category is ExpenseCategory {
+  if (!(EXPENSE_CATEGORIES as readonly string[]).includes(category)) {
+    throw new ApiError("UNKNOWN_CATEGORY", CATEGORY_MESSAGE, {
+      fields: { category: CATEGORY_MESSAGE },
+    });
+  }
+}
+
+/**
+ * Phase 6: replace this with a check that the vendor is in this wedding's `vendors` (writing to
+ * it inside the transaction, as linkEvent does). Until that collection exists, no id can be right.
+ */
+function refuseVendor(vendorId: string | null | undefined) {
+  if (!vendorId) return;
+  const message = "Vendors aren't available yet.";
+  throw new ApiError("VALIDATION_FAILED", undefined, { fields: { vendorId: message } });
+}
+
+/** The database condition for the list's filters. IDs are real ObjectIds, for aggregate too. */
+export function expenseMatch(wid: Types.ObjectId, f: ExpenseFilters): Record<string, unknown> {
+  if (f.category) assertCategory(f.category);
+  const date = { ...(f.from ? { $gte: f.from } : {}), ...(f.to ? { $lte: f.to } : {}) };
+  return {
+    weddingId: wid,
+    ...(f.category ? { category: f.category } : {}),
+    ...(f.eventId ? { eventId: toObjectId(f.eventId) } : {}),
+    ...(f.vendorId ? { vendorId: toObjectId(f.vendorId) } : {}),
+    ...(f.mode ? { mode: f.mode } : {}),
+    ...(f.paidBy ? { paidBy: f.paidBy } : {}),
+    ...(f.from || f.to ? { date } : {}),
+    ...(f.q ? { $and: [searchIn(f.q, ["description", "paidBy", "note"])] } : {}),
+  };
+}
+
+export async function toExpenseItems(
+  wid: Types.ObjectId,
+  docs: ExpenseDoc[],
+): Promise<ExpenseItem[]> {
+  const [users, events] = await Promise.all([
+    User.find({ _id: { $in: [...new Set(docs.map((d) => String(d.createdBy)))] } })
+      .select("name")
+      .lean(),
+    eventNames(
+      wid,
+      docs.map((d) => d.eventId),
+    ),
+  ]);
+  const names = new Map(users.map((u) => [String(u._id), u.name]));
+  return docs.map((d) => {
+    const eventName = d.eventId ? events.get(String(d.eventId)) : undefined;
+    return {
+      id: String(d._id),
+      amountPaise: d.amountPaise,
+      date: d.date,
+      category: d.category as ExpenseCategory,
+      ...(d.description ? { description: d.description } : {}),
+      ...(d.eventId ? { eventId: String(d.eventId) } : {}),
+      ...(eventName ? { eventName } : {}),
+      ...(d.vendorId ? { vendorId: String(d.vendorId) } : {}),
+      paidBy: d.paidBy,
+      mode: d.mode as ExpenseItem["mode"],
+      ...(d.note ? { note: d.note } : {}),
+      createdBy: {
+        id: String(d.createdBy),
+        name: names.get(String(d.createdBy)) ?? "Unknown",
+      },
+    };
+  });
+}
+
+const itemOf = async (wid: Types.ObjectId, doc: ExpenseDoc) =>
+  (await toExpenseItems(wid, [doc]))[0]!;
+
+export async function sumExpenses(match: Record<string, unknown>): Promise<number> {
+  const [row] = await Expense.aggregate<{ totalPaise: number }>([
+    { $match: match },
+    { $group: { _id: null, totalPaise: { $sum: "$amountPaise" } } },
+  ]);
+  return row?.totalPaise ?? 0;
+}
+
+/** Newest first by the day it was paid, one page at a time. */
+export async function listExpenses(
+  weddingId: string,
+  query: ListExpensesQuery,
+): Promise<ExpenseList> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  const match = expenseMatch(wid, query);
+  let pageMatch = match;
+  if (query.cursor) {
+    const { value, id } = decodeCursor(query.cursor, "string");
+    const after = { $or: [{ date: { $lt: value } }, { date: value, _id: { $lt: id } }] };
+    pageMatch = { ...match, $and: [...((match.$and as unknown[]) ?? []), after] };
+  }
+  const [totalPaise, found] = await Promise.all([
+    sumExpenses(match),
+    Expense.find(pageMatch)
+      .sort({ date: -1, _id: -1 })
+      .limit(query.limit + 1)
+      .lean(),
+  ]);
+  const page = found.slice(0, query.limit);
+  const last = page[page.length - 1];
+  return {
+    items: await toExpenseItems(wid, page),
+    ...(found.length > query.limit && last
+      ? { nextCursor: encodeCursor(last.date, last._id) }
+      : {}),
+    totalPaise,
+  };
+}
+
+async function findExpense(wid: Types.ObjectId, id: string) {
+  const doc = await Expense.findOne({ _id: toObjectId(id), weddingId: wid }).lean();
+  if (!doc) throw new ApiError("NOT_FOUND");
+  return doc;
+}
+
+export async function getExpense(weddingId: string, id: string): Promise<ExpenseItem> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  return itemOf(wid, await findExpense(wid, id));
+}
+
+export async function createExpense(
+  weddingId: string,
+  userId: string,
+  input: CreateExpenseInput,
+): Promise<ExpenseItem> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  assertCategory(input.category);
+  refuseVendor(input.vendorId);
+  const save = async (session?: ClientSession) => {
+    const [doc] = await Expense.create(
+      [
+        {
+          weddingId: wid,
+          amountPaise: input.amountPaise,
+          date: input.date,
+          category: input.category as ExpenseCategory,
+          paidBy: input.paidBy,
+          mode: input.mode,
+          ...(input.description ? { description: input.description } : {}),
+          ...(input.note ? { note: input.note } : {}),
+          ...(input.eventId && session
+            ? { eventId: await linkEvent(wid, input.eventId, session) }
+            : {}),
+          createdBy: toObjectId(userId),
+        },
+      ],
+      { ...(session ? { session } : {}) },
+    );
+    return doc!;
+  };
+  const created = input.eventId ? await inTransaction(save) : await save();
+  return itemOf(wid, created.toObject());
+}
+
+export async function updateExpense(
+  weddingId: string,
+  id: string,
+  input: UpdateExpenseInput,
+): Promise<ExpenseItem> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  // A missing expense answers 404 before anything else is checked.
+  const expenseId = (await findExpense(wid, id))._id;
+  if (input.category !== undefined) assertCategory(input.category);
+  refuseVendor(input.vendorId);
+
+  const save = async (session?: ClientSession) => {
+    // null clears an optional field.
+    const set: Record<string, unknown> = {};
+    const unset: Record<string, 1> = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (value === null || value === "") unset[key] = 1;
+      else if (value !== undefined) set[key] = value;
+    }
+    if (input.eventId && session) set.eventId = await linkEvent(wid, input.eventId, session);
+    const updated = await Expense.findOneAndUpdate(
+      { _id: expenseId, weddingId: wid },
+      {
+        ...(Object.keys(set).length ? { $set: set } : {}),
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
+      },
+      { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) },
+    ).lean();
+    // Inside a transaction, so an expense deleted meanwhile aborts it.
+    if (!updated) throw new ApiError("NOT_FOUND");
+    return updated;
+  };
+  return itemOf(wid, input.eventId ? await inTransaction(save) : await save());
+}
+
+export async function deleteExpense(weddingId: string, id: string): Promise<void> {
+  await connectDb();
+  const deleted = await Expense.findOneAndDelete({
+    _id: toObjectId(id),
+    weddingId: toObjectId(weddingId),
+  });
+  if (!deleted) throw new ApiError("NOT_FOUND");
+  // 5D: an expense with a receipt must also delete the file from R2 and lower
+  // weddings.storageUsedBytes.
+}
+
+type Group<T> = { _id: T; totalPaise: number };
+
+/** Total spent, and the totals by category, by event and by who paid. Largest first. */
+export async function expenseSummary(weddingId: string): Promise<ExpenseSummary> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  const group = <T>(field: string) =>
+    Expense.aggregate<Group<T>>([
+      { $match: { weddingId: wid } },
+      { $group: { _id: field, totalPaise: { $sum: "$amountPaise" } } },
+      { $sort: { totalPaise: -1, _id: 1 } },
+    ]);
+  const [categories, events, payers, known] = await Promise.all([
+    group<ExpenseCategory>("$category"),
+    group<Types.ObjectId | null>("$eventId"),
+    group<string>("$paidBy"),
+    Event.find({ weddingId: wid }).select("name").lean(),
+  ]);
+  const names = new Map(known.map((e) => [String(e._id), e.name]));
+
+  // "No event" is one line of its own. An id whose event is gone counts there too.
+  const byEvent = new Map<string | null, number>();
+  for (const row of events) {
+    const id = row._id && names.has(String(row._id)) ? String(row._id) : null;
+    byEvent.set(id, (byEvent.get(id) ?? 0) + row.totalPaise);
+  }
+  return {
+    totalPaise: categories.reduce((sum, row) => sum + row.totalPaise, 0),
+    byCategory: categories.map((r) => ({ category: r._id, totalPaise: r.totalPaise })),
+    byEvent: [...byEvent]
+      .map(([eventId, totalPaise]) => ({
+        eventId,
+        name: eventId ? names.get(eventId)! : "No event",
+        totalPaise,
+      }))
+      .sort((a, b) => b.totalPaise - a.totalPaise || a.name.localeCompare(b.name)),
+    byPaidBy: payers.map((r) => ({ paidBy: r._id, totalPaise: r.totalPaise })),
+  };
+}
+
+/** The names already used in "paid by", for suggestions while typing. */
+export async function listPayers(weddingId: string): Promise<string[]> {
+  await connectDb();
+  const rows = await Expense.aggregate<{ _id: string }>([
+    { $match: { weddingId: toObjectId(weddingId) } },
+    { $group: { _id: "$paidBy" } },
+  ]);
+  return rows
+    .map((r) => r._id)
+    .sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }) || (a < b ? -1 : 1));
+}

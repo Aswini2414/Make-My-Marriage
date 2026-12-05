@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 3, 2026 (Phase 4, step 4C) · **Branch:** `dev` · **Last feature commit:** `22c6f7d` (Phase 4, step 4C)
+**Last updated:** Dec 5, 2026 (Phase 5, step 5A) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5A, the Money backend (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -14,15 +14,26 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
-| 5. Money: expenses and gifts | ⬜ Not started |
+| 5. Money: expenses and gifts | 🟡 In progress (5A backend) |
 | 6. Vendors | ⬜ Not started |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 5, Money: expenses and gifts (expense log and summary, receipts to R2, gifts and return gifts, Excel export, the Money page and the dashboard total). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module (Phase 8) or earlier.
+**Next up:** Phase 5, step **5B: the Money page, Expenses tab** (the API is ready). Gifts UI, receipt photos (R2, step 5D) and the dashboard's total-spent card come after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
 
 ## Done
+
+### Phase 5, step 5A: the Money backend (no UI)
+
+- Models `expenses` and `gifts` (`modules/money/model.ts`) with the documented indexes; `receiptKey` and `receiptSizeBytes` are reserved and nothing writes them yet.
+- Routes: `/api/expenses` (list, create), `/:id` (get, update, delete), `/summary`, `/payers`, `/export`; `/api/gifts` the same without `payers`. Admin and Manager only. Schemas in `modules/money/schema.ts` are shared with the UI to come.
+- Keyset-paged lists with filters, search and the total of the whole filter. Summaries by category, event (with "No event") and payer; gift cash, counts and return gifts done and pending.
+- Excel export (`modules/money/export.ts`): real dates, Indian number grouping, a total row, no formulas, text neutralised by `safeCell`, at most 5,000 rows.
+- Deletes: an event's expenses and gifts are kept and unlinked (the delete confirmation now counts them); a deleted guest's gifts keep the name (the guest delete line counts them); `deleteWedding` removes both collections. `getMoneyTotals` (`modules/dashboard/service.ts`) is ready; the dashboard card is unchanged.
+- Money logs nothing, and no public route imports it.
+- Tests: `tests/modules/money.test.ts`.
+- Before production: `npm run db:indexes`.
 
 ### Resend email: review fixes (between 4B and 4C)
 
@@ -371,7 +382,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-Phases 4–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests and Members is still a placeholder heading, and so are the public pages (`/w`, `/i`, `/u`).
+The Money page (5B onwards) and Phases 6–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations and Members is still a placeholder heading, and so are the public pages (`/w`, `/i`, `/u`).
 
 ## Decisions made during the build
 
@@ -379,6 +390,9 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 5, 2026 | Phase 5A, beyond the first api-design text (asked in the brief, documented there): expense filters `mode` and `paidBy`; `GET /api/expenses/payers`; `GET /api/gifts/:id`; `returnGiftsDone` in the gift summary; `eventName` on money objects and `gifts` on the guest object. Gifts have no date, so their list has no date filter. |
+| Dec 5, 2026 | Phase 5A, approved: any `vendorId` is refused until vendors exist (Phase 6 replaces `refuseVendor`); "return gift pending" is every gift not marked done. |
+| Dec 5, 2026 | Phase 5A, interpreted: category values as listed in database-design.md (no custom categories); amounts 1 paisa to ₹100 crore, gift cash too; no rounding; expense dates 5 years back to 10 ahead; another wedding's event or guest id in a body is a 400 field error, an expense or gift id in the URL is 404; a gift's giver name is a copy and does not follow a guest rename; paid-by names are grouped exactly as typed, so "Ravi" and "ravi" are two payers; export capped at 5,000 rows and refused beyond it; `dashboard.money` stays `null` until the card is built. |
 | Dec 3, 2026 | Next.js and eslint-config-next moved from 16.4.2 to **16.4.6** (exact, same minor) to clear seven moderate advisories on `next` 16.0.0 to 16.4.4 reported by `npm audit`. Not taken: `npm audit fix --force`, which would jump to 16.5.0 and downgrade `exceljs`. |
 | Nov 21, 2026 | Phase 4C, where the brief and the docs differ (api-design wins): the RSVP cut-off rule stays "not after the wedding date" (4A), not "after the last event"; the API's own message is shown. "Replied" and "Not replied" use the same counts as the dashboard (each guest once, replied = attending or declined, not replied = invited guests with no answer), so the page and the dashboard never disagree; the dashboard's "Attending" counts guests, and the people count is per event on the Invitations page. "Opened" is worded "opened the link" (a link scanner can mark it). The preview is an empty-sandbox iframe shown inside the send drawer. The guest list on the Invitations page pages forward by cursor with the tab and search in the address (no page number). The Guests page's attending and declined filters need an event (the API's per-event filter); "No reply" works without one. A send can only be one at a time, so the drawer's Start answers "already in progress" while one is unfinished. Real-provider send test with `EMAIL_DEV_REDIRECT` was left for you (it is not set in `.env.local`). |
 | Nov 14, 2026 | Email design: text-only branding. The wordmark is serif text, no logo image and no monogram; an optional monogram can come later (it would be an image, so it needs its own decision about how it is delivered). There is no VML, so Outlook desktop shows the button and cards with square corners (the button still works). One shared layout in `lib/email-layout.ts`. Wording changed at the brief's request: guest subjects, first-name greeting, button labels, "Open in Maps", and reminders list only unanswered events. `/dev/emails` is development-only (404 in production). |

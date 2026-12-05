@@ -5,6 +5,7 @@ import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
 import { encryptToken, generateToken, hashToken } from "@/lib/tokens";
 import { Event } from "@/modules/events/model";
+import { giftCountsByGuest } from "@/modules/money/dependents";
 import { Rsvp } from "@/modules/rsvp/model";
 import { answersForGuests, type GuestAnswer } from "@/modules/rsvp/service";
 import { removeGuests, unlinkEvents } from "./dependents";
@@ -34,7 +35,7 @@ function inviteStatusOf(g: Pick<GuestAttrs, "lastInviteSentAt" | "inviteOpenedAt
   return "not_sent";
 }
 
-function toGuestItem(g: GuestDoc, answered: GuestAnswer[] = []): GuestItem {
+function toGuestItem(g: GuestDoc, answered: GuestAnswer[] = [], gifts = 0): GuestItem {
   // Only answers for events the guest is still invited to count (cleanup keeps these in step).
   const invited = new Set(g.eventIds.map(String));
   const answers = answered.filter((a) => invited.has(a.eventId));
@@ -57,6 +58,7 @@ function toGuestItem(g: GuestDoc, answered: GuestAnswer[] = []): GuestItem {
       attending: a.attending,
       headcount: a.headcount,
     })),
+    ...(gifts > 0 ? { gifts } : {}),
   };
 }
 
@@ -254,9 +256,15 @@ export async function listGuests(
   const repeated = light
     ? { emails: new Set<string>(), phones: new Set<string>() }
     : await repeatedContacts(wid, page);
+  const gifts = light
+    ? new Map<string, number>()
+    : await giftCountsByGuest(
+        wid,
+        page.map((g) => g._id),
+      );
   return {
     items: page.map((g) => {
-      const item = toGuestItem(g, answers.get(String(g._id)));
+      const item = toGuestItem(g, answers.get(String(g._id)), gifts.get(String(g._id)));
       const dupe =
         (g.email && repeated.emails.has(g.email)) || (g.phone && repeated.phones.has(g.phone));
       return dupe ? { ...item, duplicate: true as const } : item;
@@ -307,8 +315,12 @@ export async function getGuest(
   await connectDb();
   const wid = toObjectId(weddingId);
   const guest = await findGuest(wid, id);
-  const rsvps = (await answersForGuests(wid, [guest._id])).get(String(guest._id)) ?? [];
-  return { guest: toGuestItem(guest, rsvps), rsvps };
+  const [answers, gifts] = await Promise.all([
+    answersForGuests(wid, [guest._id]),
+    giftCountsByGuest(wid, [guest._id]),
+  ]);
+  const rsvps = answers.get(String(guest._id)) ?? [];
+  return { guest: toGuestItem(guest, rsvps, gifts.get(String(guest._id))), rsvps };
 }
 
 export type SaveResult = { guest: GuestItem } | DuplicateWarning;
@@ -408,8 +420,12 @@ export async function updateGuest(
   // With events in the change, the write is in a transaction that guards against a concurrent
   // event delete (see assertEventsBelong).
   const guest = input.eventIds ? await inTransaction(saveChanges) : await saveChanges();
-  const rsvps = (await answersForGuests(wid, [guest._id])).get(String(guest._id)) ?? [];
-  return { guest: toGuestItem(guest, rsvps) };
+  const [answers, gifts] = await Promise.all([
+    answersForGuests(wid, [guest._id]),
+    giftCountsByGuest(wid, [guest._id]),
+  ]);
+  const key = String(guest._id);
+  return { guest: toGuestItem(guest, answers.get(key), gifts.get(key)) };
 }
 
 /** Every id must be this wedding's guest, or the whole call answers 404 and changes nothing. */

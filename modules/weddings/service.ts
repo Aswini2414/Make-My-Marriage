@@ -7,6 +7,7 @@ import { Event } from "@/modules/events/model";
 import { Guest } from "@/modules/guests/model";
 import { InvitationSend } from "@/modules/invitations/model";
 import { MemberInvite, Membership } from "@/modules/members/model";
+import { Expense, Gift } from "@/modules/money/model";
 import { QrCode } from "@/modules/qr/model";
 import { Rsvp } from "@/modules/rsvp/model";
 import { Task } from "@/modules/tasks/model";
@@ -211,6 +212,8 @@ export async function deleteWedding(weddingId: string, confirmSlug: string): Pro
     await Rsvp.deleteMany({ weddingId: wid }, { session });
     await InvitationSend.deleteMany({ weddingId: wid }, { session });
     await Task.deleteMany({ weddingId: wid }, { session });
+    await Expense.deleteMany({ weddingId: wid }, { session });
+    await Gift.deleteMany({ weddingId: wid }, { session });
     await MemberInvite.deleteMany({ weddingId: wid }, { session });
     await Membership.updateMany(
       { weddingId: wid, status: "active" },

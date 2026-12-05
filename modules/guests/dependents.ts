@@ -1,6 +1,7 @@
 import "server-only";
 import type { ClientSession, Types } from "mongoose";
 import { InvitationSend } from "@/modules/invitations/model";
+import { unlinkGuestsFromGifts } from "@/modules/money/dependents";
 import { Rsvp } from "@/modules/rsvp/model";
 import { Guest } from "./model";
 
@@ -36,7 +37,8 @@ export async function removeGuests(
     },
     { session },
   );
-  // Phase 5: clear guestId on their gifts ({ $unset: { guestId: 1 } }). The gift's giverName stays.
+  // Their gifts stay, under the name each one holds; only the link goes.
+  await unlinkGuestsFromGifts(weddingId, guestIds, session);
 
   const result = await Guest.deleteMany({ weddingId, _id: { $in: guestIds } }, { session });
   return result.deletedCount;

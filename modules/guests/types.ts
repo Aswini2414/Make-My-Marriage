@@ -22,6 +22,8 @@ export type GuestItem = {
   rsvp: { replied: number; of: number };
   /** The guest's answers, one per event answered (attending N / declined). Not replied = absent. */
   answers: { eventId: string; attending: boolean; headcount: number }[];
+  /** Gifts recorded from this guest (Money). Left out when there are none. */
+  gifts?: number;
   /** Another guest in this wedding has the same email or phone. Set on list rows only. */
   duplicate?: true;
 };
