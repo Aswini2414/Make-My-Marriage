@@ -1,3 +1,4 @@
+import { cleanSearchText } from "@/lib/text";
 import type { GuestList, ImportPreview, ImportRow } from "./types";
 
 // Helpers for the Guests page and the import wizard. Browser-safe: no server-only imports, so
@@ -34,13 +35,13 @@ type Params = { get(name: string): string | null };
 export function parseGuestFilters(params: Params): GuestFilters {
   const page = Number(params.get("page"));
   const event = params.get("event");
-  const household = params.get("household")?.trim();
+  const household = cleanSearchText(params.get("household") ?? "", 80).trim();
   const reply = params.get("reply");
   const hasEvent = !!event && /^[0-9a-f]{24}$/i.test(event);
   return {
-    q: (params.get("q") ?? "").slice(0, 100),
+    q: cleanSearchText(params.get("q") ?? "", 100),
     ...(event && /^[0-9a-f]{24}$/i.test(event) ? { eventId: event } : {}),
-    ...(household ? { household: household.slice(0, 80) } : {}),
+    ...(household ? { household } : {}),
     // Attending and declined mean nothing without an event, so they are dropped.
     ...(reply === "none" || ((reply === "attending" || reply === "declined") && hasEvent)
       ? { reply }

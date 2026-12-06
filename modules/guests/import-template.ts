@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import Papa from "papaparse";
 import { connectDb } from "@/lib/db";
 import { toObjectId } from "@/lib/ids";
-import { safeCell } from "@/lib/spreadsheet";
+import { safeCell, xlsxCell } from "@/lib/spreadsheet";
 import { Event } from "@/modules/events/model";
 import { IMPORT_COLUMNS } from "./schema";
 
@@ -35,8 +35,9 @@ async function exampleRow(weddingId: string): Promise<string[]> {
 }
 
 export async function buildTemplate(weddingId: string, format: TemplateFormat): Promise<Buffer> {
-  // Every cell goes through safeCell, like every export.
-  const rows = [[...IMPORT_COLUMNS], await exampleRow(weddingId)].map((r) => r.map(safeCell));
+  // Every cell goes through safeCell (xlsxCell for .xlsx), like every export.
+  const cell = format === "csv" ? safeCell : xlsxCell;
+  const rows = [[...IMPORT_COLUMNS], await exampleRow(weddingId)].map((r) => r.map((v) => cell(v)));
 
   if (format === "csv") {
     // The BOM makes Excel read the file as UTF-8, so Indian names keep their letters.

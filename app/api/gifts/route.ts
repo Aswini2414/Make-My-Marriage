@@ -1,6 +1,6 @@
 import { requireMember } from "@/lib/access";
 import { handler, json, parseBody, parseQuery } from "@/lib/api";
-import { createGift, listGifts } from "@/modules/money/gifts";
+import { createGift, listGifts } from "@/modules/money/service";
 import { createGiftSchema, listGiftsQuery } from "@/modules/money/schema";
 
 export const GET = handler(async (req) => {

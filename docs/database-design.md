@@ -249,7 +249,7 @@ One line in the expense log.
 | Field | Type | Req | Rules |
 | --- | --- | --- | --- |
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
-| `amountPaise` | Int | Yes | 1 to 100,000,000,000 (₹1 to ₹100 crore) |
+| `amountPaise` | Int | Yes | 1 to 100,000,000,000 (₹0.01 to ₹100 crore) |
 | `date` | String | Yes | `YYYY-MM-DD`, the day it was paid |
 | `category` | String | Yes | One of the categories below |
 | `description` | String | No | Up to 200 characters, such as "Stage flowers advance" |

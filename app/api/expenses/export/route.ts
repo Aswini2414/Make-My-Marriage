@@ -1,6 +1,6 @@
 import { requireMember } from "@/lib/access";
 import { handler, parseQuery } from "@/lib/api";
-import { exportExpenses, xlsxResponse } from "@/modules/money/export";
+import { exportExpenses, xlsxResponse } from "@/modules/money/service";
 import { expenseFilters } from "@/modules/money/schema";
 
 export const GET = handler(async (req) => {

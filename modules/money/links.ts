@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
 import { Event } from "@/modules/events/model";
 import { Guest } from "@/modules/guests/model";
+import { Wedding } from "@/modules/weddings/model";
 
 // What an expense or a gift may point at, and the helpers the two lists share.
 //
@@ -13,6 +14,20 @@ import { Guest } from "@/modules/guests/model";
 
 const fieldError = (field: string, message: string) =>
   new ApiError("VALIDATION_FAILED", undefined, { fields: { [field]: message } });
+
+/**
+ * A new record is saved in a transaction that also writes to its wedding. Deleting the wedding is
+ * a transaction too, so the two collide: either the record is removed with the wedding, or the
+ * save finds the wedding gone and answers 404. Nothing is left behind with a dead weddingId.
+ */
+export async function touchWedding(wid: Types.ObjectId, session: ClientSession): Promise<void> {
+  const { matchedCount } = await Wedding.updateOne(
+    { _id: wid },
+    { $currentDate: { updatedAt: true } },
+    { session },
+  );
+  if (matchedCount !== 1) throw new ApiError("NOT_FOUND");
+}
 
 /** The event must be this wedding's. Unknown and other weddings' ids answer alike. */
 export async function linkEvent(
@@ -82,6 +97,8 @@ const badCursor = () => fieldError("cursor", "That page isn't valid.");
 export function decodeCursor<T extends "string" | "number">(
   cursor: string,
   type: T,
+  /** Whether a text value is one this list could have produced (a date, for expenses). */
+  isValid?: (value: string) => boolean,
 ): { value: T extends "string" ? string : number; id: Types.ObjectId } {
   let parsed: unknown;
   try {
@@ -91,7 +108,10 @@ export function decodeCursor<T extends "string" | "number">(
   }
   if (!Array.isArray(parsed) || parsed.length !== 2) throw badCursor();
   const [value, id] = parsed as [unknown, unknown];
-  if (typeof value !== type || (type === "number" && !Number.isFinite(value))) throw badCursor();
+  if (typeof value !== type) throw badCursor();
+  if (typeof value === "string" && isValid && !isValid(value)) throw badCursor();
+  // A number is a moment in time: a finite one can still be beyond what a Date can hold.
+  if (type === "number" && Number.isNaN(new Date(value as number).getTime())) throw badCursor();
   if (typeof id !== "string" || !/^[0-9a-f]{24}$/i.test(id)) throw badCursor();
   return { value: value as never, id: toObjectId(id) };
 }

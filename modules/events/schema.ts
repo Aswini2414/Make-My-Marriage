@@ -37,7 +37,8 @@ const optionalLine = (max: number) =>
 
 // Notes may hold line breaks, so they only reject the other control characters.
 export const NOTES_CONTROL = new RegExp(
-  "[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029]",
+  "[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff\ufffe\uffff]",
+  "u",
 );
 
 const HTTPS_PREFIX = /^https:\/\//i;

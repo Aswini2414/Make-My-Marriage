@@ -26,11 +26,19 @@ import { POST as bulkDeleteRoute } from "@/app/api/guests/bulk-delete/route";
 import { GET as listGuestsRoute } from "@/app/api/guests/route";
 import { DELETE as deleteWeddingRoute } from "@/app/api/wedding/route";
 import { todayIST } from "@/lib/dates";
+import { cleanSearchText } from "@/lib/text";
 import { encryptToken, generateToken, hashToken } from "@/lib/tokens";
 import { getDashboard, getMoneyTotals } from "@/modules/dashboard/service";
 import { Event } from "@/modules/events/model";
+import { parseGuestFilters } from "@/modules/guests/format";
 import { Guest } from "@/modules/guests/model";
-import { DATE_FORMAT, MAX_EXPORT_ROWS, RUPEE_FORMAT } from "@/modules/money/export";
+import { parseStatusFilters } from "@/modules/invitations/format";
+import {
+  DATE_FORMAT,
+  HUGE_RUPEE_FORMAT,
+  MAX_EXPORT_ROWS,
+  RUPEE_FORMAT,
+} from "@/modules/money/export";
 import { Expense, Gift } from "@/modules/money/model";
 import {
   createExpenseSchema,
@@ -1009,5 +1017,255 @@ describe("Excel export", () => {
       userId: s.userId,
     });
     expect((await sheetOf(narrowed)).rowCount).toBe(3);
+  });
+});
+
+describe("text that would spoil an export", () => {
+  // U+FFFF, U+FFFE and half of an emoji cannot be written into an .xlsx.
+  const NASTY = ["a\uffffb", "a\ufffeb", "a\ud800b", "a\udfff"];
+  const loads = async (res: Response) => {
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(Buffer.from(await res.arrayBuffer()) as never);
+    return book.worksheets[0]!;
+  };
+
+  it("is refused on input, in every text field, while whole emoji are kept", async () => {
+    const s = await setup();
+    for (const text of NASTY) {
+      for (const field of ["description", "paidBy", "note"]) {
+        const res = await addExpense(s.userId, expenseBody({ [field]: text }));
+        expect((await errorOf(res)).fields, field).toHaveProperty(field);
+      }
+      for (const field of ["giverName", "itemDescription", "returnGift", "note"]) {
+        const res = await addGift(s.userId, { giverName: "A", cashPaise: 1, [field]: text });
+        expect((await errorOf(res)).fields, field).toHaveProperty(field);
+      }
+    }
+    const e = await expense(s.userId, {
+      description: "Dhol \u{1F941} flowers",
+      note: "a\nb \u{1F490}",
+    });
+    expect(e.description).toBe("Dhol \u{1F941} flowers");
+    expect(e.note).toBe("a\nb \u{1F490}");
+  });
+
+  it("already saved, still gives a workbook that opens, with the rest of the text", async () => {
+    const s = await setup();
+    await expense(s.userId, { description: "fine" });
+    // Written straight to the database, as a record saved before this check would be.
+    await Expense.collection.insertOne({
+      weddingId: s.weddingId,
+      amountPaise: 100,
+      date: "2027-01-19",
+      category: "venue",
+      paidBy: "Anil\uffff",
+      mode: "cash",
+      description: "x\ufffey",
+      note: "\uffff=1+1",
+      createdBy: new Types.ObjectId(s.userId),
+    });
+    const sheet = await loads(
+      await send(exportExpensesRoute, "/api/expenses/export", { userId: s.userId }),
+    );
+    expect(sheet.rowCount).toBe(4);
+    const row = sheet.getRow(3);
+    expect(row.getCell(3).value).toBe("xy");
+    expect(row.getCell(6).value).toBe("Anil");
+    // Cleaned first, then checked: what is left cannot run as a formula.
+    expect(row.getCell(8).value).toBe("'=1+1");
+
+    await Gift.collection.insertOne({
+      weddingId: s.weddingId,
+      giverName: "Bad\uffffName",
+      cashPaise: 5,
+      returnGiftDone: false,
+      createdBy: new Types.ObjectId(s.userId),
+      createdAt: new Date(),
+    });
+    const gifted = await loads(
+      await send(exportGiftsRoute, "/api/gifts/export", { userId: s.userId }),
+    );
+    expect(gifted.getRow(2).getCell(2).value).toBe("BadName");
+  });
+
+  it("keeps text that looks like an Excel character code as it was typed", async () => {
+    const s = await setup();
+    const typed = "_x0041_ and _x000D_ and _x005F_";
+    await expense(s.userId, { description: typed });
+    const sheet = await loads(
+      await send(exportExpensesRoute, "/api/expenses/export", { userId: s.userId }),
+    );
+    expect(sheet.getRow(2).getCell(3).value).toBe(typed);
+  });
+});
+
+describe("hostile cursors and searches answer 400, never 500", () => {
+  const cursor = (value: unknown) =>
+    Buffer.from(JSON.stringify([value, "a".repeat(24)])).toString("base64url");
+
+  it("refuses a gift cursor whose time no date can hold", async () => {
+    const s = await setup();
+    await gift(s.userId, { giverName: "A", cashPaise: 1 });
+    for (const value of [1e300, -1e300, 8.64e15 + 1]) {
+      const res = await send(listGiftsRoute, `/api/gifts?cursor=${cursor(value)}`, {
+        userId: s.userId,
+      });
+      expect(res.status, String(value)).toBe(400);
+      expect((await errorOf(res)).fields).toHaveProperty("cursor");
+    }
+  });
+
+  it("refuses a null byte in a search, on the lists and the exports", async () => {
+    const s = await setup();
+    const routes: [unknown, string][] = [
+      [listExpensesRoute, "/api/expenses"],
+      [exportExpensesRoute, "/api/expenses/export"],
+      [listGiftsRoute, "/api/gifts"],
+      [exportGiftsRoute, "/api/gifts/export"],
+    ];
+    for (const [route, path] of routes) {
+      const res = await send(route, `${path}?q=a%00b`, { userId: s.userId });
+      expect(res.status, path).toBe(400);
+      expect((await errorOf(res)).fields).toHaveProperty("q");
+    }
+    // An ordinary search still works.
+    expect((await expenses(s.userId, "?q=flowers")).items).toEqual([]);
+  });
+
+  it("does the same on the guest list: search, household and its newest-first cursor", async () => {
+    const s = await setup();
+    await s.guest("Lakshmi");
+    for (const query of ["q=%00", "household=%00"]) {
+      const res = await send(listGuestsRoute, `/api/guests?${query}`, { userId: s.userId });
+      expect(res.status, query).toBe(400);
+    }
+    const far = Buffer.from(JSON.stringify(["-createdAt", 1e300, "a".repeat(24)])).toString(
+      "base64url",
+    );
+    const res = await send(listGuestsRoute, `/api/guests?sort=-createdAt&cursor=${far}`, {
+      userId: s.userId,
+    });
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("review fixes", () => {
+  // Built from character codes, so no odd character sits in this file.
+  const FFFF = String.fromCharCode(0xffff);
+  const HALF = String.fromCharCode(0xd83d);
+  const TAB = String.fromCharCode(9);
+  const EMOJI = String.fromCodePoint(0x1f600);
+
+  it("cleans search text from an address bar instead of breaking the page", () => {
+    expect(cleanSearchText(`Lakshmi${TAB}Rao`, 100)).toBe("Lakshmi Rao");
+    // Cutting 99 letters plus an emoji at 100 leaves half of it, which is dropped.
+    expect(cleanSearchText(`${"a".repeat(99)}${EMOJI}`, 100)).toBe("a".repeat(99));
+    expect(cleanSearchText(`a${FFFF}b${HALF}`, 100)).toBe("ab");
+    // A whole emoji is kept.
+    expect(cleanSearchText(`${EMOJI} ok`, 100)).toBe(`${EMOJI} ok`);
+
+    const guests = parseGuestFilters(
+      new URLSearchParams({ q: `${"a".repeat(99)}${EMOJI}`, household: `Rao${FFFF}` }),
+    );
+    expect(guests.q).toBe("a".repeat(99));
+    expect(guests.household).toBe("Rao");
+    expect(parseStatusFilters(new URLSearchParams({ q: `a${TAB}b` })).q).toBe("a b");
+  });
+
+  it("filters guests by a search with a tab, or by a household holding an odd character", async () => {
+    const s = await setup();
+    const rao = await s.guest("Lakshmi Rao");
+    await Guest.updateOne({ _id: rao }, { household: `Rao${FFFF}` });
+    const tab = await send(listGuestsRoute, `/api/guests?q=${encodeURIComponent(`a${TAB}b`)}`, {
+      userId: s.userId,
+    });
+    expect(tab.status).toBe(200);
+    const res = await send(
+      listGuestsRoute,
+      `/api/guests?household=${encodeURIComponent(`Rao${FFFF}`)}`,
+      { userId: s.userId },
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).items).toHaveLength(1);
+  });
+
+  it("answers 400, not 500, to a task search with a null byte", async () => {
+    const { GET: listTasksRoute } = await import("@/app/api/tasks/route");
+    const s = await setup();
+    const res = await send(listTasksRoute, "/api/tasks?q=a%00b", { userId: s.userId });
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).fields).toHaveProperty("q");
+  });
+
+  it("refuses an expense cursor that does not hold a real date", async () => {
+    const s = await setup();
+    await expense(s.userId);
+    const cursor = (value: unknown) =>
+      Buffer.from(JSON.stringify([value, "a".repeat(24)])).toString("base64url");
+    for (const value of ["zzz", "2027-02-31", "2027-1-1", ""]) {
+      const res = await send(listExpensesRoute, `/api/expenses?cursor=${cursor(value)}`, {
+        userId: s.userId,
+      });
+      expect(res.status, value).toBe(400);
+      expect((await errorOf(res)).fields).toHaveProperty("cursor");
+    }
+    // A real date is still a cursor.
+    const ok = await send(listExpensesRoute, `/api/expenses?cursor=${cursor("2027-01-20")}`, {
+      userId: s.userId,
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it("keeps a gift's guest and name together when two edits overlap", async () => {
+    const s = await setup();
+    const alpha = await s.guest("Alpha");
+    const beta = await s.guest("Beta");
+    for (let i = 0; i < 6; i++) {
+      const g = await gift(s.userId, { guestId: alpha, cashPaise: 1 });
+      await Promise.all([
+        patchGift(s.userId, g.id, { guestId: beta }),
+        patchGift(s.userId, g.id, { guestId: alpha, note: "x" }),
+      ]);
+      const stored = await Gift.findById(g.id).lean();
+      const expected = String(stored!.guestId) === beta ? "Beta" : "Alpha";
+      expect(stored!.giverName, `round ${i}`).toBe(expected);
+    }
+  });
+
+  it("leaves no expense or gift behind when the wedding is deleted while it is saved", async () => {
+    for (let i = 0; i < 4; i++) {
+      const s = await setup();
+      const slug = (await Wedding.findById(s.weddingId).lean())!.slug;
+      const results = await Promise.all([
+        addExpense(s.userId, expenseBody()),
+        addGift(s.userId, { giverName: "A", cashPaise: 1 }),
+        send(deleteWeddingRoute, "/api/wedding", {
+          method: "DELETE",
+          userId: s.userId,
+          body: { confirmSlug: slug },
+        }),
+      ]);
+      // A save that lost the race is refused, never a server error.
+      expect([201, 404, 401, 403]).toContain(results[0].status);
+      expect([201, 404, 401, 403]).toContain(results[1].status);
+      expect(await Expense.countDocuments({ weddingId: s.weddingId }), `round ${i}`).toBe(0);
+      expect(await Gift.countDocuments({ weddingId: s.weddingId }), `round ${i}`).toBe(0);
+    }
+  });
+
+  it("groups 100 crore the Indian way, and still groups smaller amounts as before", async () => {
+    const s = await setup();
+    await expense(s.userId, { amountPaise: 100_000_000_000, date: "2027-01-02" });
+    await expense(s.userId, { amountPaise: 123_456, date: "2027-01-01" });
+    const res = await send(exportExpensesRoute, "/api/expenses/export", { userId: s.userId });
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const sheet = await load(bytes);
+    const stripped = (format: string) => format.replaceAll(String.fromCharCode(92), "");
+    expect(sheet.getCell("D2").value).toBe(1_000_000_000);
+    expect(sheet.getCell("D2").numFmt).toBe(stripped(HUGE_RUPEE_FORMAT));
+    expect(sheet.getCell("D3").numFmt).toBe(stripped(RUPEE_FORMAT));
+    // The total is over the line too.
+    expect(sheet.getCell("D4").numFmt).toBe(stripped(HUGE_RUPEE_FORMAT));
+    expect(unzip(bytes, "xl/styles.xml")).toContain(`formatCode="${HUGE_RUPEE_FORMAT}"`);
   });
 });

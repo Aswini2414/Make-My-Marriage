@@ -6,14 +6,14 @@ import { connectDb } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
 import { paiseToRupees } from "@/lib/money";
-import { safeCell } from "@/lib/spreadsheet";
+import { xlsxCell } from "@/lib/spreadsheet";
 import { expenseMatch, toExpenseItems } from "./expenses";
 import { type GiftDoc, giftMatch, toGiftItems } from "./gifts";
 import { Expense, Gift } from "./model";
 import { CATEGORY_LABELS, type ExpenseFilters, type GiftFilters, MODE_LABELS } from "./schema";
 
-// The Money Excel files. Every text cell goes through `safeCell`, so nothing typed by a person
-// can run as a formula. No formulas are written at all: totals are added up here, in paise.
+// The Money Excel files. Every text cell goes through `xlsxCell` (`safeCell` for .xlsx), so
+// nothing typed by a person can run as a formula or spoil the file. No formulas are written at all: totals are added up here, in paise.
 
 /** More rows than this is refused, never cut short: a total over part of the log would mislead. */
 export const MAX_EXPORT_ROWS = 5000;
@@ -23,12 +23,18 @@ const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.s
 /** Indian grouping (12,34,567.00): crores, lakhs, then thousands. */
 export const RUPEE_FORMAT =
   "[>=10000000]##\\,##\\,##\\,##0.00;[>=100000]##\\,##\\,##0.00;##,##0.00";
+/**
+ * ₹100 crore and more (1,00,00,00,000.00): one more group than the format above can show, and a
+ * number format may hold only two conditions. So just those cells get this one.
+ */
+export const HUGE_RUPEE_FORMAT = "##\\,##\\,##\\,##\\,##0.00";
+const HUGE_FROM = 1_000_000_000;
 export const DATE_FORMAT = "dd mmm yyyy";
 
 type Column = { header: string; width: number; kind?: "date" | "rupees" };
 type Cell = string | number | Date | null;
 
-const text = (value: string | undefined): Cell => (value ? safeCell(value) : null);
+const text = (value: string | undefined): Cell => (value ? xlsxCell(value) : null);
 /** A calendar day as a real date cell. Midnight UTC, which is how exceljs counts days. */
 const day = (date: string) => new Date(`${date}T00:00:00Z`);
 
@@ -58,6 +64,14 @@ async function workbook(
   total[0] = "Total";
   sheet.addRow(total).font = { bold: true };
   sheet.getRow(1).font = { bold: true };
+  columns.forEach((c, i) => {
+    if (c.kind !== "rupees") return;
+    sheet.getColumn(i + 1).eachCell((cell) => {
+      if (typeof cell.value === "number" && cell.value >= HUGE_FROM) {
+        cell.numFmt = HUGE_RUPEE_FORMAT;
+      }
+    });
+  });
   return new Uint8Array(await book.xlsx.writeBuffer());
 }
 

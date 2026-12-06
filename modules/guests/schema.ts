@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasNoNullByte } from "@/lib/text";
 import { hasNoControlChars, NO_CONTROL_CHARS } from "@/modules/auth/schema";
 import { normalizePhone } from "./phone";
 
@@ -96,7 +97,12 @@ export const RSVP_STATUSES = ["attending", "declined", "not_replied"] as const;
 export const INVITE_STATUSES = ["not_sent", "sent", "opened"] as const;
 
 export const listGuestsQuery = z.object({
-  q: z.preprocess(emptyToUndefined, z.string().trim().max(100).optional()),
+  // Search and household go into a database pattern, which cannot hold a null byte. That is all a
+  // filter refuses: a stored household with an odd character must still be filterable.
+  q: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(100).refine(hasNoNullByte, NO_CONTROL_CHARS).optional(),
+  ),
   eventId: z.preprocess(emptyToUndefined, objectId.optional()),
   rsvpStatus: z.preprocess(emptyToUndefined, z.enum(RSVP_STATUSES).optional()),
   // `emailed` is sent or opened: an invitation email went out (the Invitations page's tabs).
@@ -106,7 +112,10 @@ export const listGuestsQuery = z.object({
   ),
   // Any answer to any event, or none at all. Needs no event; ignored when rsvpStatus is given.
   replyStatus: z.preprocess(emptyToUndefined, z.enum(["replied", "none"]).optional()),
-  household: z.preprocess(emptyToUndefined, z.string().trim().max(80).optional()),
+  household: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(80).refine(hasNoNullByte, NO_CONTROL_CHARS).optional(),
+  ),
   sort: z.preprocess(emptyToUndefined, z.enum(["name", "-createdAt"]).default("name")),
   limit: z.preprocess(emptyToUndefined, z.coerce.number().int().min(1).max(100).default(50)),
   cursor: z.preprocess(emptyToUndefined, z.string().max(600).optional()),

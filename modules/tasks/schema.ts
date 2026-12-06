@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { addYears, todayIST } from "@/lib/dates";
+import { hasNoNullByte } from "@/lib/text";
 import { hasNoControlChars, NO_CONTROL_CHARS } from "@/modules/auth/schema";
 import { NOTES_CONTROL } from "@/modules/events/schema";
 import { calendarDate } from "@/modules/weddings/schema";
@@ -70,7 +71,14 @@ export const listTasksQuery = z.object({
   status: optionalQuery(z.enum(["todo", "done"])),
   eventId: optionalQuery(eventId),
   assigneeId: optionalQuery(assigneeId),
-  q: optionalQuery(z.string().trim().max(100, "Use at most 100 characters.")),
+  q: optionalQuery(
+    z
+      .string()
+      .trim()
+      .max(100, "Use at most 100 characters.")
+      // The search becomes a database pattern, which cannot hold a null byte.
+      .refine(hasNoNullByte, NO_CONTROL_CHARS),
+  ),
 });
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;

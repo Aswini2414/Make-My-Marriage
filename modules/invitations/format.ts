@@ -1,4 +1,5 @@
 import { formatDayMonth, todayIST } from "@/lib/dates";
+import { cleanSearchText } from "@/lib/text";
 import type { GuestItem } from "@/modules/guests/types";
 import type { SendKind } from "./kinds";
 import type { SendView } from "./service";
@@ -44,7 +45,7 @@ export function parseStatusFilters(params: Params): StatusFilters {
   const tab = params.get("tab");
   return {
     tab: (TABS as readonly string[]).includes(tab ?? "") ? (tab as Tab) : "all",
-    q: (params.get("q") ?? "").slice(0, 100),
+    q: cleanSearchText(params.get("q") ?? "", 100),
   };
 }
 

@@ -5,7 +5,7 @@ import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
 import { User } from "@/modules/auth/model";
 import { Event } from "@/modules/events/model";
-import { decodeCursor, encodeCursor, eventNames, linkEvent, searchIn } from "./links";
+import { decodeCursor, encodeCursor, eventNames, linkEvent, searchIn, touchWedding } from "./links";
 import { Expense, type ExpenseAttrs } from "./model";
 import {
   CATEGORY_MESSAGE,
@@ -106,6 +106,13 @@ export async function sumExpenses(match: Record<string, unknown>): Promise<numbe
   return row?.totalPaise ?? 0;
 }
 
+/** A real "YYYY-MM-DD", the only kind of value an expense cursor can hold. */
+function isCalendarDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const moment = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(moment.getTime()) && moment.toISOString().slice(0, 10) === value;
+}
+
 /** Newest first by the day it was paid, one page at a time. */
 export async function listExpenses(
   weddingId: string,
@@ -116,7 +123,7 @@ export async function listExpenses(
   const match = expenseMatch(wid, query);
   let pageMatch = match;
   if (query.cursor) {
-    const { value, id } = decodeCursor(query.cursor, "string");
+    const { value, id } = decodeCursor(query.cursor, "string", isCalendarDay);
     const after = { $or: [{ date: { $lt: value } }, { date: value, _id: { $lt: id } }] };
     pageMatch = { ...match, $and: [...((match.$and as unknown[]) ?? []), after] };
   }
@@ -159,7 +166,8 @@ export async function createExpense(
   const wid = toObjectId(weddingId);
   assertCategory(input.category);
   refuseVendor(input.vendorId);
-  const save = async (session?: ClientSession) => {
+  const created = await inTransaction(async (session) => {
+    await touchWedding(wid, session);
     const [doc] = await Expense.create(
       [
         {
@@ -171,17 +179,14 @@ export async function createExpense(
           mode: input.mode,
           ...(input.description ? { description: input.description } : {}),
           ...(input.note ? { note: input.note } : {}),
-          ...(input.eventId && session
-            ? { eventId: await linkEvent(wid, input.eventId, session) }
-            : {}),
+          ...(input.eventId ? { eventId: await linkEvent(wid, input.eventId, session) } : {}),
           createdBy: toObjectId(userId),
         },
       ],
-      { ...(session ? { session } : {}) },
+      { session },
     );
     return doc!;
-  };
-  const created = input.eventId ? await inTransaction(save) : await save();
+  });
   return itemOf(wid, created.toObject());
 }
 

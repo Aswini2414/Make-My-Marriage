@@ -1,6 +1,6 @@
 import { requireMember } from "@/lib/access";
 import { handler, json, noContent, parseBody } from "@/lib/api";
-import { deleteExpense, getExpense, updateExpense } from "@/modules/money/expenses";
+import { deleteExpense, getExpense, updateExpense } from "@/modules/money/service";
 import { updateExpenseSchema } from "@/modules/money/schema";
 
 export const GET = handler(async (req, ctx: RouteContext<"/api/expenses/[id]">) => {

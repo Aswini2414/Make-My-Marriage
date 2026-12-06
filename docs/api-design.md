@@ -734,6 +734,7 @@ All Money endpoints need **Member** access.
 - Until receipts are built (step 5D), `receiptKey` is ignored, `receiptUrl` is not returned and deleting an expense has no file to delete.
 - Until vendors are built (Phase 6), any `vendorId` in a create or update is a 400 on `vendorId`.
 - An `eventId` that is not this wedding's is a 400 on `eventId`.
+- Text fields refuse control characters, U+FFFE, U+FFFF and half of an emoji (400): an Excel file cannot hold them. Search text (`q`, and `household` on the guest list) refuses only a null byte, which the database cannot search for, so a stored value can always be filtered on; the pages clean their address-bar search text before asking. A cursor that does not hold a real position (for expenses, a real `YYYY-MM-DD`) is a 400 on `cursor`. An expense or gift is saved together with a write to its wedding, so one saved while the wedding is deleted is removed with it or answers 404.
 
 ### GET /api/expenses
 
@@ -777,7 +778,7 @@ Each list is sorted by total, largest first. Expenses with no event are one line
 
 ### GET /api/expenses/export
 
-Returns an `.xlsx` file with the same filters as the list (paging is ignored), named `make-my-marriage-expenses-YYYY-MM-DD.xlsx`. Dates are real date cells, amounts are numbers in rupees with Indian grouping, and a total row is at the bottom. Columns: Date, Category, Description, Amount (₹), Event, Paid by, Payment mode, Note, Recorded by. Text cells go through `safeCell`; the file holds no formulas.
+Returns an `.xlsx` file with the same filters as the list (paging is ignored), named `make-my-marriage-expenses-YYYY-MM-DD.xlsx`. Dates are real date cells, amounts are numbers in rupees with Indian grouping, and a total row is at the bottom. Columns: Date, Category, Description, Amount (₹), Event, Paid by, Payment mode, Note, Recorded by. Text cells go through `safeCell`, which also drops characters an XML file cannot hold (in text saved before they were refused), and text that looks like an Excel character code (`_x0041_`) is written so it reads back as typed; the file holds no formulas.
 
 At most 5,000 rows: more is a 400 `VALIDATION_FAILED` (`fields.filters`) asking to narrow the filters, so a total never covers only part of the log.
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { addYears, todayIST } from "@/lib/dates";
 import { MAX_AMOUNT_PAISE, rupeesToPaise } from "@/lib/money";
+import { hasNoNullByte } from "@/lib/text";
 import { hasNoControlChars, NO_CONTROL_CHARS } from "@/modules/auth/schema";
 import { NOTES_CONTROL } from "@/modules/events/schema";
 import { calendarDate } from "@/modules/weddings/schema";
@@ -168,7 +169,14 @@ export const updateExpenseSchema = z
   })
   .refine(changesSomething, somethingToChange);
 
-const search = optional(z.string().trim().max(100, "Use at most 100 characters."));
+const search = optional(
+  z
+    .string()
+    .trim()
+    .max(100, "Use at most 100 characters.")
+    // The database cannot search for a null byte, so that alone is refused.
+    .refine(hasNoNullByte, NO_CONTROL_CHARS),
+);
 
 const expenseFilterShape = {
   category: optional(category),

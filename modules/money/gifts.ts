@@ -3,7 +3,15 @@ import type { ClientSession, Types } from "mongoose";
 import { connectDb, inTransaction } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
-import { decodeCursor, encodeCursor, eventNames, linkEvent, linkGuest, searchIn } from "./links";
+import {
+  decodeCursor,
+  encodeCursor,
+  eventNames,
+  linkEvent,
+  linkGuest,
+  searchIn,
+  touchWedding,
+} from "./links";
 import { Gift, type GiftAttrs } from "./model";
 import {
   type CreateGiftInput,
@@ -120,9 +128,9 @@ export async function createGift(
   await connectDb();
   const wid = toObjectId(weddingId);
   if (!giftHasValue(input)) throw emptyGift();
-  const save = async (session?: ClientSession) => {
-    const guest =
-      input.guestId && session ? await linkGuest(wid, input.guestId, session) : undefined;
+  const created = await inTransaction(async (session) => {
+    await touchWedding(wid, session);
+    const guest = input.guestId ? await linkGuest(wid, input.guestId, session) : undefined;
     const [doc] = await Gift.create(
       [
         {
@@ -131,20 +139,17 @@ export async function createGift(
           ...(guest ? { guestId: guest.id } : {}),
           ...(input.cashPaise ? { cashPaise: input.cashPaise } : {}),
           ...(input.itemDescription ? { itemDescription: input.itemDescription } : {}),
-          ...(input.eventId && session
-            ? { eventId: await linkEvent(wid, input.eventId, session) }
-            : {}),
+          ...(input.eventId ? { eventId: await linkEvent(wid, input.eventId, session) } : {}),
           ...(input.returnGift ? { returnGift: input.returnGift } : {}),
           returnGiftDone: input.returnGiftDone,
           ...(input.note ? { note: input.note } : {}),
           createdBy: toObjectId(userId),
         },
       ],
-      { ...(session ? { session } : {}) },
+      { session },
     );
     return doc!;
-  };
-  const created = input.guestId || input.eventId ? await inTransaction(save) : await save();
+  });
   return itemOf(wid, created.toObject() as GiftDoc);
 }
 
@@ -184,8 +189,15 @@ export async function updateGift(
     if (input.guestId && session) {
       const guest = await linkGuest(wid, input.guestId, session);
       set.guestId = guest.id;
-      // Another guest is picked: the copy of the name follows, unless a name was sent too.
-      if (!input.giverName && String(existing.guestId) !== String(guest.id)) {
+      // Another guest is picked: the copy of the name follows, unless a name was sent too. The
+      // current link is read here, inside the transaction, not taken from the read made before
+      // it: a retry after another edit must compare with what is stored now.
+      const current = await Gift.findOne({ _id: existing._id, weddingId: wid })
+        .select("guestId")
+        .session(session)
+        .lean();
+      if (!current) throw new ApiError("NOT_FOUND");
+      if (!input.giverName && String(current.guestId ?? "") !== String(guest.id)) {
         set.giverName = guest.name;
       }
     }

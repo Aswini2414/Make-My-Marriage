@@ -10,6 +10,7 @@ import { DiscardPrompt } from "@/components/ui/DiscardPrompt";
 import { Drawer } from "@/components/ui/Drawer";
 import { useDiscardGuard } from "@/components/ui/useDiscardGuard";
 import { fieldErrors, patchJson, postJson } from "@/lib/api-client";
+import { cleanSearchText } from "@/lib/text";
 import { createGuestSchema, updateGuestSchema } from "@/modules/guests/schema";
 import type { DuplicateMatch, GuestItem, HouseholdItem } from "@/modules/guests/types";
 import { DuplicateWarning } from "./DuplicateWarning";
@@ -37,13 +38,17 @@ type Values = {
 
 type SaveBody = { guest: GuestItem } | { saved: false; duplicates: DuplicateMatch[] };
 
+// A saved value with a character the form now refuses (U+FFFF, half an emoji) is shown without it,
+// so changing only the phone number does not fail on a name that cannot be seen to be wrong.
+const clean = (text: string | undefined) => cleanSearchText(text ?? "", 500);
+
 function initialValues(guest: GuestItem | undefined): Values {
   return {
-    name: guest?.name ?? "",
-    relation: guest?.relation ?? "",
-    household: guest?.household ?? "",
-    phone: guest?.phone ?? "",
-    email: guest?.email ?? "",
+    name: clean(guest?.name),
+    relation: clean(guest?.relation),
+    household: clean(guest?.household),
+    phone: clean(guest?.phone),
+    email: clean(guest?.email),
     eventIds: guest?.eventIds ?? [],
   };
 }

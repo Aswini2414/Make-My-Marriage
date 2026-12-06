@@ -24,6 +24,14 @@ This file tracks how far the build has got. It is a progress log, not a design d
 
 ## Done
 
+### Phase 5, step 5A: test findings fixed
+
+- **An export could be unreadable.** A U+FFFF or U+FFFE (or half an emoji) in any typed text was saved, and the whole `.xlsx` then failed to open. Such characters are now refused on input (the shared text checks, so names and events too) and dropped by `safeCell` on export, which covers text already saved. Text that looks like an Excel character code (`_x0041_`) now reads back as typed.
+- **500s from crafted requests, now 400:** a list cursor holding a time no date can hold (gifts, and the guest list's newest-first order) and a null byte in search text (expenses, gifts, their exports, and the guest list's search and household).
+- Tests added to `tests/modules/money.test.ts`.
+- **Code-review fixes (Dec 6):** a new expense or gift is saved in a transaction that also writes to its wedding, so one saved during `deleteWedding` cannot survive it (404 instead); a gift edited twice at once keeps its guest and name together (the current link is read inside the transaction); an expense cursor must hold a real date; amounts of ₹100 crore and more group the Indian way in Excel; search filters refuse only a null byte and the Guests and Invitations pages clean their address-bar search text (a pasted tab or half an emoji no longer breaks the page), so a stored household with an odd character can still be filtered on; the guest drawer shows stored text without such characters, so it can be saved; task search refuses a null byte (was a 500); `modules/money/service.ts` is the routes' single entry point (the logic stays split across `expenses.ts`, `gifts.ts` and `export.ts`); database-design.md says the smallest amount is ₹0.01.
+- Still to check by hand: how an export looks in Excel itself (Indian grouping on large amounts and the total row).
+
 ### Phase 5, step 5A: the Money backend (no UI)
 
 - Models `expenses` and `gifts` (`modules/money/model.ts`) with the documented indexes; `receiptKey` and `receiptSizeBytes` are reserved and nothing writes them yet.

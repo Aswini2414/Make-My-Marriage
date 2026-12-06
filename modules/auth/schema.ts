@@ -15,8 +15,13 @@ export const newPassword = z
   .min(8, "Use at least 8 characters.")
   .refine((v) => Buffer.byteLength(v) <= 72, "Use at most 72 characters.");
 
-// Control characters (line breaks, NUL, escape codes) never belong in a name.
-const CONTROL_CHARS = new RegExp("[\u0000-\u001f\u007f-\u009f\u2028\u2029]");
+// Control characters (line breaks, NUL, escape codes) never belong in a name. Nor do U+FFFE,
+// U+FFFF or half of an emoji: a spreadsheet file holding one cannot be opened. With the "u"
+// flag the surrogate range matches only a half on its own, never a whole emoji.
+const CONTROL_CHARS = new RegExp(
+  "[\u0000-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff\ufffe\uffff]",
+  "u",
+);
 export const NO_CONTROL_CHARS = "Use letters, numbers and punctuation only.";
 export const hasNoControlChars = (v: string) => !CONTROL_CHARS.test(v);
 

@@ -160,8 +160,10 @@ function afterCursor(cursor: string, sort: SortKey): Record<string, unknown> {
     if (typeof value !== "string") throw badCursor();
     return { $or: [{ name: { $gt: value } }, { name: value, _id: { $gt: last } }] };
   }
-  if (typeof value !== "number" || !Number.isFinite(value)) throw badCursor();
+  if (typeof value !== "number") throw badCursor();
   const at = new Date(value);
+  // A finite number can still be beyond what a Date can hold.
+  if (Number.isNaN(at.getTime())) throw badCursor();
   return { $or: [{ createdAt: { $lt: at } }, { createdAt: at, _id: { $lt: last } }] };
 }
 
