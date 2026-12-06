@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 5, 2026 (Phase 5, step 5A) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5A, the Money backend (see `git log`)
+**Last updated:** Dec 6, 2026 (file storage moved from R2 to Backblaze B2) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5A, the Money backend (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -20,9 +20,18 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 5, step **5B: the Money page, Expenses tab** (the API is ready). Gifts UI, receipt photos (R2, step 5D) and the dashboard's total-spent card come after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
+**Next up:** Phase 5, step **5B: the Money page, Expenses tab** (the API is ready). Gifts UI, receipt photos (file storage, step 5D) and the dashboard's total-spent card come after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
 
 ## Done
+
+### File storage: Cloudflare R2 replaced by S3-compatible private storage (Backblaze B2)
+
+- The existing helper `lib/r2.ts` is now `lib/storage.ts` and reads the five variables already set in `.env.local` and Vercel (`B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`): path-style URLs, checksums `WHEN_REQUIRED`. It refuses a key outside `<prefix>/weddings/` and a delete prefix that is not one wedding's folder. The files module is not built.
+- `lib/env.ts`: `storageEnv()` (checked only when used; errors name the variable, never a value), `storageKeyPrefix()`, `weddingKeyPrefix()`, `objectKey()`. Tests in `tests/lib/storage-env.test.ts`, no network.
+- `next.config.ts`: the CSP allows the B2 endpoint's origin (or `https://s3.*.backblazeb2.com` when `B2_ENDPOINT` is not set at build time) instead of R2's.
+- `.env.example`, CLAUDE.md, `docs/api-design.md`, `database-design.md`, `system-design.md`, `prd.md` and `deployment.md` (B2 setup record and key rotation) updated. The design is unchanged.
+- Secret check: `.env.local` is git-ignored; only `.env.example` was ever committed among env files; no real secret in any tracked file or in history (the one pattern hit is a fake `user:pw` connection string in `tests/lib/env.test.ts`).
+- Not touched: the bucket, its privacy, its CORS, any key, `.env.local`.
 
 ### Phase 5, step 5A: test findings fixed
 
@@ -244,7 +253,7 @@ A manual pass over the guests API (template, preview, commit, file refusals, dup
 ### Preparing the first production deploy to Vercel (not deployed yet)
 
 - Build, lint, typecheck and the whole suite pass. [docs/deployment.md](deployment.md) is the checklist: accounts, variables (names only), first deploy, smoke test, rollback. `vercel.json` sets the function region to `bom1`.
-- `.env.example` now gives the exact format and generator for every variable, and says which are needed when. **`APP_URL` is needed at build time** (the root layout's `metadataBase` reads it, and `/` is prerendered): a build with a bad `APP_URL` fails. A build needs no database, JWT, encryption, Gmail or R2 variables. R2 is not needed until Phase 8.
+- `.env.example` now gives the exact format and generator for every variable, and says which are needed when. **`APP_URL` is needed at build time** (the root layout's `metadataBase` reads it, and `/` is prerendered): a build with a bad `APP_URL` fails. A build needs no database, JWT, encryption, Gmail or storage (`B2_*`) variables. Storage is not needed until Phase 8.
 - Env checks are lazy, per area (`coreEnv`, `mailEnv`, `r2Env`): nothing is validated at server start. New `mongoUri()` in `lib/env.ts` reads only `MONGODB_URI`, so `npm run db:indexes` needs nothing else. The db scripts use `--env-file-if-exists`, so they run without a `.env.local`, and a `MONGODB_URI` set in the shell wins over the file.
 - `db:seed` now also refuses when `NODE_ENV=production`, before it connects (it already refused database names not ending in `_dev`).
 - Checked on a real production build with throwaway values: `mmm_session` is `Secure; HttpOnly; SameSite=lax` (also when cleared); a write with a missing or foreign `Origin` answers 403 `FORBIDDEN_ORIGIN`; `/w`, `/i`, `/u` send `X-Robots-Tag: noindex, nofollow` and a robots meta tag, and the `(auth)`, `(dashboard)` and onboarding pages carry the meta tag; an unexpected error answers `SERVER_ERROR` with no details; the server log held no password, token or secret.
@@ -327,7 +336,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 - Security: `change-password` allows 5 wrong current passwords per 15 minutes per account, then 429. `GET /api/auth/clear` only clears a session that is really dead, so another site can't log anyone out. Logout always clears the cookie. JSON bodies over 100 KB (counted in bytes while reading) are refused. Forgot-password is also limited to 10 per hour per IP. The daily email cap reserves its slot before sending, so concurrent sends can't pass 450. A reset link survives a failed password save.
 - Validation: names can't contain control characters; wedding dates must be within 2 years back and 10 years ahead (`weddingDateBounds` in `lib/dates.ts`); the RSVP cut-off can't be after the wedding date.
-- Wedding details page `/settings` (any member edits names and date; Admins can delete the wedding by typing its address), reached from the account menu. `DELETE /api/wedding` is built: it deletes the wedding, QR codes and invites and sets memberships to removed, in one transaction. **Every module that adds a wedding collection must add its delete to `deleteWedding`**, and the R2 files must be deleted after it (Phase 8).
+- Wedding details page `/settings` (any member edits names and date; Admins can delete the wedding by typing its address), reached from the account menu. `DELETE /api/wedding` is built: it deletes the wedding, QR codes and invites and sets memberships to removed, in one transaction. **Every module that adds a wedding collection must add its delete to `deleteWedding`**, and the stored files must be deleted after it (Phase 8).
 - Phones and tablets: below 1024px the sidebar becomes a top bar with a menu drawer (`components/dashboard/MobileNav.tsx`); long names wrap instead of widening the page.
 - Pages left open: an API answer of `NOT_AUTHENTICATED` or `NO_WORKSPACE` now sends the browser to log in or to onboarding (`lib/api-client.ts`).
 - Accept-invite warns when someone else is logged in; creating a wedding from a second tab says so before opening the dashboard; the date picker has year buttons, Page Up/Down, and disables dates out of range, with a note for past dates.
@@ -374,7 +383,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 ### Scaffold (`0e35f25`)
 
 - Next.js 16 App Router, React 19, TypeScript strict, Tailwind 4 theme tokens in `app/globals.css`.
-- Shared library in `lib/`: `db` (cached Mongoose connection), `env` (validated per area), `session` (JWT), `access` (`requireUser`, `requireMember`), `api` (`handler()`, body and query parsing, Origin check), `errors`, `tokens` (hash and AES-GCM), `money`, `dates`, `ids`, `r2`, `mailer`.
+- Shared library in `lib/`: `db` (cached Mongoose connection), `env` (validated per area), `session` (JWT), `access` (`requireUser`, `requireMember`), `api` (`handler()`, body and query parsing, Origin check), `errors`, `tokens` (hash and AES-GCM), `money`, `dates`, `ids`, `storage`, `mailer`.
 - `GET /api/health` checks the database connection.
 - Placeholder pages for every route in `(auth)`, `(dashboard)`, `w/[slug]`, `i/[token]`, `u/[token]`.
 - Vitest with an in-memory MongoDB replica set; scripts `db:indexes` and `db:seed`.
@@ -398,6 +407,9 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 6, 2026 | **Cloudflare R2 replaced by S3-compatible private storage (Backblaze B2).** Cloudflare R2 needed a credit card, so B2 was chosen; Vercel Blob was the fallback considered. The provider can be swapped by changing the `B2_*` variables, because the helper only speaks the S3 API. Design unchanged (private bucket, short-lived signed PUT and GET URLs, browser-side compression, per-wedding size cap, every key scoped by `weddingId`). |
+| Dec 6, 2026 | Storage variables keep the names already configured (`B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`), are validated only when the files area is used, and are never printed. New optional `STORAGE_KEY_PREFIX` (default `local` outside production, `prod` in production); keys are `<prefix>/weddings/<weddingId>/<area>/<id>.<ext>`, one bucket shared by local and production. Wedding deletion removes `<prefix>/weddings/<weddingId>/`. |
+| Dec 6, 2026 | Storage code and docs changed with this: `lib/r2.ts` renamed `lib/storage.ts` with a key guard; CSP origin; `.env.example`; CLAUDE.md; api-design, database-design, system-design, prd (R2 wording and key layout); deployment.md (B2 setup record, CORS, key rotation); comments in `modules/money/expenses.ts` and `modules/weddings/service.ts`. |
 | Dec 5, 2026 | Phase 5A, beyond the first api-design text (asked in the brief, documented there): expense filters `mode` and `paidBy`; `GET /api/expenses/payers`; `GET /api/gifts/:id`; `returnGiftsDone` in the gift summary; `eventName` on money objects and `gifts` on the guest object. Gifts have no date, so their list has no date filter. |
 | Dec 5, 2026 | Phase 5A, approved: any `vendorId` is refused until vendors exist (Phase 6 replaces `refuseVendor`); "return gift pending" is every gift not marked done. |
 | Dec 5, 2026 | Phase 5A, interpreted: category values as listed in database-design.md (no custom categories); amounts 1 paisa to ₹100 crore, gift cash too; no rounding; expense dates 5 years back to 10 ahead; another wedding's event or guest id in a body is a 400 field error, an expense or gift id in the URL is 404; a gift's giver name is a copy and does not follow a guest rename; paid-by names are grouped exactly as typed, so "Ravi" and "ravi" are two payers; export capped at 5,000 rows and refused beyond it; `dashboard.money` stays `null` until the card is built. |

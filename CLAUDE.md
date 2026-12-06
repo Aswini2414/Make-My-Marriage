@@ -18,7 +18,7 @@ Read @AGENTS.md: this is Next.js 16. Check `node_modules/next/dist/docs/` before
 
 - Next.js 16.4 App Router, React 19, TypeScript 6 (strict), Node 24.
 - Tailwind CSS 4: theme tokens live in `app/globals.css` under `@theme`. There is no tailwind.config.
-- Mongoose, Zod 4, jose (JWT), Nodemailer (Resend over SMTP; Gmail as a fallback), `@aws-sdk/client-s3` for Cloudflare R2, exceljs, papaparse, qrcode, browser-image-compression. jszip arrives in Phase 8.
+- Mongoose, Zod 4, jose (JWT), Nodemailer (Resend over SMTP; Gmail as a fallback), `@aws-sdk/client-s3` for S3-compatible private storage (Backblaze B2), exceljs, papaparse, qrcode, browser-image-compression. jszip arrives in Phase 8.
 - **bcryptjs, not bcrypt**: an approved change from the docs, to avoid native builds on Windows and Vercel. Cost 12.
 - No auth libraries and no UI component libraries. Our own components live in `components/`.
 - Next 16 specifics: `proxy.ts`, not middleware.ts. `params`, `cookies()` and `headers()` are async. Use the global `PageProps<"/route">`, `LayoutProps` and `RouteContext<"/api/route">` types.
@@ -41,7 +41,7 @@ Read @AGENTS.md: this is Next.js 16. Check `node_modules/next/dist/docs/` before
 - Calendar dates are `"YYYY-MM-DD"`, times are `"HH:mm"`, and moments are UTC `Date`s. "Today" is `todayIST()` from `lib/dates.ts`.
 - Tokens are stored as a SHA-256 hash only (`lib/tokens.ts`). Guest invitation and QR tokens also keep an AES-256-GCM encrypted copy. Never log or return a token.
 - `passwordHash`, `tokenHash`, `inviteTokenEnc` and `tokenEnc` are `select: false`. Never return them from an API.
-- Files live in R2; MongoDB stores only keys, under `weddings/<weddingId>/`.
+- Files live in S3-compatible private storage (Backblaze B2); MongoDB stores only keys, under `<prefix>/weddings/<weddingId>/` (prefix: `STORAGE_KEY_PREFIX`, default `local` / `prod`).
 - Use `.lean()` for reads. Use transactions for invite accept, Admin role change, remove and leave, event delete and wedding delete.
 - Memberships are `active` or `removed` only and are never deleted. Pending invites live in `memberInvites`.
 

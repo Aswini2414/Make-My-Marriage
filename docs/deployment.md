@@ -26,11 +26,33 @@ Set each one in Vercel under Project Settings > Environment Variables, for the *
 | `EMAIL_REPLY_TO`, `EMAIL_SENDS_PER_SECOND` | Optional | Reply-To address; sends per second (default `2`) |
 | `EMAIL_DEV_REDIRECT` | Do not set | Development and tests only. Ignored in production (a warning is logged), so a leftover value cannot redirect guests' email |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | **Deprecated** fallback | Used only when `SMTP_HOST` is not set. When both are set, the SMTP settings win. Remove once Resend works |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Photo and receipt uploads | Not used yet (Phase 8). Leave unset |
+| `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Photo and receipt uploads (S3-compatible private storage, Backblaze B2) | Only when the files area is used (not built yet), so the app starts without them. Already set in Vercel. Server-side only: never `NEXT_PUBLIC_`, never logged |
+| `STORAGE_KEY_PREFIX` | Optional | First part of every object key. Default `prod` in production and `local` elsewhere, so the two never mix in the shared bucket. Leave unset in Vercel |
 
 `NODE_ENV` is set to `production` by Vercel. `NEXT_DIST_DIR` is for local testing only: never set it in Vercel.
 
 Generate fresh secrets for production; do not copy the development ones. Keep `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` in a password manager: losing `TOKEN_ENCRYPTION_KEY` breaks every guest link.
+
+## File storage (Backblaze B2)
+
+Photos and receipts will live in S3-compatible private storage on Backblaze B2. This setup is **already done**; it is recorded here so it can be checked or repeated.
+
+- **Bucket:** `make-my-marriage-prod`, region `us-east-005`, endpoint `https://s3.us-east-005.backblazeb2.com`. **Private**: nothing opens without a short-lived signed link (upload 10 minutes, view 1 hour).
+- **Keys:** Backblaze application keys limited to that one bucket, with a **separate key for local and for production** (`.env.local` and Vercel Production).
+- **One bucket, two environments:** every object key starts with `STORAGE_KEY_PREFIX` (default `local` outside production, `prod` in production), then `weddings/<weddingId>/<area>/<id>.<ext>`.
+- **CORS** (on the bucket): allowed origins `https://makemymarriage.cyou` and `http://localhost:3000`; allowed operations `PUT` and `GET` (S3-compatible); allowed headers: all; exposed headers: `ETag`; max age 3600 seconds.
+- **Settings in the app:** `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`. They are read only when the files area is used. The client uses path-style URLs and sends checksums only when an operation requires one (`lib/storage.ts`).
+- **Do not** change the bucket's privacy, its CORS rules or a key's scope from the app or a script. Never paste a key into chat, a screenshot, a commit or a log.
+
+### Rotating a key
+
+1. In Backblaze, create a new application key limited to the same bucket (separate keys for local and production). Copy the key ID and the key straight away: the key is shown only once.
+2. Replace `B2_APPLICATION_KEY_ID` and `B2_APPLICATION_KEY` in Vercel (Production) and in `.env.local`.
+3. Redeploy (a changed variable only applies on the next deploy) and restart the local server.
+4. Check that a signed upload and view still work, then delete the old key in Backblaze.
+5. If a key may have leaked, delete it first and then do steps 1 to 3.
+
+To move to another S3-compatible provider, change the five `B2_*` variables (and CORS on the new bucket); nothing else in the app is tied to Backblaze.
 
 ## Sending email from our own domain
 

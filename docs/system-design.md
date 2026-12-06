@@ -16,7 +16,7 @@ This document describes how version 1 of Make My Marriage is built. It turns the
 | Database | MongoDB Atlas, with Mongoose | Managed cluster, flexible documents, free tier. |
 | Validation | Zod on every form and API input | One schema checks both the browser and the server. |
 | Login | Our own email and password login with JWT, no auth library | Simple, and fully understood. |
-| Photos and receipts | Cloudflare R2, private bucket | 10 GB free and no download fees, which suits a busy gallery. |
+| Photos and receipts | S3-compatible private storage (Backblaze B2), private bucket | 10 GB free storage and a free download allowance, which suits a busy gallery. Any S3-compatible provider can replace it by changing the `B2_*` variables. |
 | Email | Any SMTP provider through Nodemailer: Resend from our own domain (makemymarriage.cyou) in production; Gmail with an App Password still works as a fallback | Resend's free plan allows about 100 emails a day and about 3,000 a month. Gmail allows about 500 a day. One shared daily cap (`EMAIL_DAILY_CAP`) stays below the provider's limit. |
 | Hosting | Vercel free plan | Built for Next.js, no server to manage. |
 | Organisation | Code grouped by module | Each module's pages, API and models live together. |
@@ -29,11 +29,11 @@ This document describes how version 1 of Make My Marriage is built. It turns the
 
 ## Architecture
 
-The whole product is one Next.js app. Pages and the API live in the same codebase and deploy together to Vercel. The app talks to three outside services: MongoDB Atlas for data, an SMTP email provider (Resend), and Cloudflare R2 for files.
+The whole product is one Next.js app. Pages and the API live in the same codebase and deploy together to Vercel. The app talks to three outside services: MongoDB Atlas for data, an SMTP email provider (Resend), and S3-compatible private storage (Backblaze B2) for files.
 
 &#91;embedded content: system architecture · 1 app, 3 services\]
 
-Photos are the one exception to everything going through the app. They upload straight from the browser to R2, because Vercel limits a single request to about 4.5 MB and phone photos are often larger.
+Photos are the one exception to everything going through the app. They upload straight from the browser to the storage bucket, because Vercel limits a single request to about 4.5 MB and phone photos are often larger.
 
 ### Parts of the app
 
@@ -41,7 +41,7 @@ Photos are the one exception to everything going through the app. They upload st
 | --- | --- |
 | Pages and UI | React pages for the dashboard and every module, the public wedding website, the guest invitation and RSVP page, and the QR upload page |
 | Route handlers | The API, under `/api`, grouped by module. Each handler validates input with Zod, checks access, then reads or writes data |
-| Shared library | Code every module uses: database connection, Mongoose models, JWT and password helpers, access checks, and the R2 and email clients |
+| Shared library | Code every module uses: database connection, Mongoose models, JWT and password helpers, access checks, and the storage and email clients |
 | Proxy (formerly middleware) | Runs before every request to logged-in pages, and sends anyone without a valid session to the login page. Also runs on `/`, sending anyone with a valid session to the dashboard |
 
 ### How a request flows
@@ -105,7 +105,7 @@ make-my-marriage/
 ├── lib/
 │   ├── db.ts                   cached MongoDB connection
 │   ├── access.ts               membership and Admin checks
-│   ├── r2.ts                   signed upload and view URLs
+│   ├── storage.ts              signed upload and view URLs (S3-compatible storage)
 │   ├── mailer.ts               Nodemailer with any SMTP provider (settings in lib/env.ts), pacing and the daily cap
 │   └── tokens.ts               random tokens for invites, RSVP, QR
 ├── proxy.ts                    redirects to login without a valid session (Next.js 16 name for middleware.ts)
@@ -133,7 +133,7 @@ MongoDB stores everything except files. Every collection except `users`, `passwo
 
 - **Money is stored in paise as whole numbers.** ₹80,000 is stored as `8000000`. This avoids rounding errors from decimals, and the UI formats it back to rupees.
 - **Every document has `createdAt` and `updatedAt`**, through Mongoose timestamps.
-- **Files are never stored in MongoDB.** A document keeps only the R2 object key, such as `weddings/<weddingId>/photos/<photoId>.jpg`.
+- **Files are never stored in MongoDB.** A document keeps only the object key, such as `<prefix>/weddings/<weddingId>/photos/<photoId>.jpg`. The prefix is `STORAGE_KEY_PREFIX`, which defaults to `local` outside production and `prod` in production, so local and production objects never mix in a shared bucket. Every key is scoped by `weddingId`.
 - **Tokens are stored as hashes.** Invite, RSVP, QR and password-reset tokens are random strings sent in links. MongoDB keeps their SHA-256 hash for lookup. Guest invitation and QR tokens are also kept encrypted, so they can be re-sent or re-printed. A database leak alone doesn't expose working links.
 
 ### Collections
@@ -334,13 +334,13 @@ Each email is built from one English template. It includes the couple's names, t
 1. The guest scans the QR code and opens `/u/<token>`. The server checks the token and that uploads are on, then shows the upload page with an optional name field.
 2. The guest picks up to 50 photos. In the browser, `browser-image-compression` makes two versions of each: a full image at about 2000px wide and under 2 MB, and a thumbnail at about 400px wide.
 3. The browser calls `POST /api/public/upload/:token/urls` with the file count and sizes. The server checks limits and returns two **signed upload URLs** per photo, valid for 10 minutes.
-4. The browser uploads each file straight to R2 with a `PUT` to its signed URL, showing progress per photo.
-5. The browser calls `POST /api/public/upload/:token/complete` with the keys that uploaded. The server confirms each object exists in R2, then saves the `photos` records.
+4. The browser uploads each file straight to storage with a `PUT` to its signed URL, showing progress per photo.
+5. The browser calls `POST /api/public/upload/:token/complete` with the keys that uploaded. The server confirms each object exists in storage, then saves the `photos` records.
 6. If gallery sharing is on, the photos appear on the wedding website straight away.
 
 ### Viewing photos
 
-- The R2 bucket is private. Nothing in it can be opened without a signed link.
+- The bucket is private. Nothing in it can be opened without a signed link.
 - The gallery page asks the API for photos. The API returns each photo with a **signed view URL**, valid for 1 hour.
 - The gallery loads thumbnails first and opens the full image when one is tapped.
 - Hidden photos are never returned to the public gallery, only to members.
@@ -349,7 +349,7 @@ Each email is built from one English template. It includes the couple's names, t
 
 1. While adding an expense, the member attaches a receipt photo or PDF.
 2. The browser compresses images and calls `POST /api/files/upload-url` with `purpose: "receipt"` for a signed upload URL.
-3. The browser uploads straight to R2, then saves the expense with the `receiptKey`.
+3. The browser uploads straight to storage, then saves the expense with the `receiptKey`.
 4. Opening the expense requests a signed view URL, so receipts are only ever visible to members.
 
 ### Adding a member
@@ -367,7 +367,7 @@ Each email is built from one English template. It includes the couple's names, t
 | --- | --- | --- |
 | Vercel | Free plan, connected to the GitHub repo. Every push to `main` deploys; every pull request gets a preview link | Set the function region to Mumbai (`bom1`), close to the database |
 | MongoDB Atlas | Free M0 cluster in the Mumbai region if offered, otherwise Singapore | Separate databases for development and production. Allow Vercel's access with a database user and password |
-| Cloudflare R2 | One private bucket per environment, such as `mmm-dev` and `mmm-prod` | API token limited to that bucket. CORS allows `PUT` and `GET` from the app's own address only |
+| Backblaze B2 (S3-compatible) | One private bucket (`make-my-marriage-prod`), shared by local and production through the key prefix | Separate application keys for local and production, each limited to that bucket. CORS allows `PUT` and `GET` from the app's own address and `http://localhost:3000` only. Steps in docs/deployment.md |
 | Resend (email) | The domain `makemymarriage.cyou` verified with SPF, DKIM, a bounce MX record and a DMARC record, and a Sending access API key limited to that domain | Used only for sending, over SMTP. A separate key for production and for local. Steps in docs/deployment.md |
 | Gmail (deprecated fallback) | A dedicated account with 2-step verification and an App Password | Used only when `SMTP_HOST` is not set. Never your personal Gmail |
 
@@ -381,7 +381,8 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 | `JWT_SECRET` | Long random string for signing sessions |
 | `TOKEN_ENCRYPTION_KEY` | 32-byte key for encrypting guest invitation and QR tokens |
 | `APP_URL` | The app's base address, used in email links |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | R2 access |
+| `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Storage access. Server-side only, checked only when the files area is used |
+| `STORAGE_KEY_PREFIX` | Optional first part of every object key. Default `local` outside production, `prod` in production |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS` | The sending account (Resend: `smtp.resend.com`, `465`, `resend`, an API key, `invitations@makemymarriage.cyou`) |
 | `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO` | Optional From name and Reply-To address |
 | `EMAIL_DAILY_CAP` | Daily send stop for every email the app sends, shared by all weddings. Default `90` with SMTP, `450` with Gmail. Keep it below the provider's own limit |
@@ -402,27 +403,27 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 - **Security headers** set in `next.config`: Content-Security-Policy, X-Frame-Options and Referrer-Policy.
 - **The wedding website** sends `noindex` so search engines don't list it.
 - **Secrets** live only in environment variables. Errors returned to the browser never include stack traces.
-- **Deleting a wedding** removes all its documents and every R2 object under `weddings/<weddingId>/`.
+- **Deleting a wedding** removes all its documents and every stored object under `<prefix>/weddings/<weddingId>/`.
 
 ### Limits and free tiers
 
 | Limit | Value | How the app stays within it |
 | --- | --- | --- |
 | Email sending | Resend free: about 100 a day, about 3,000 a month, and a low rate per second. Gmail: about 500 a day | The daily cap stays below the daily limit, sends are spaced to 2 a second, a rate-limit reply pauses the send, and batched sending resumes later. The monthly total is not counted |
-| Vercel request body | About 4.5 MB | Files upload straight to R2, never through the app |
-| R2 free storage | 10 GB across all weddings | Browser compression, and a per-wedding cap such as 2 GB, tracked through `photos.sizeBytes` |
-| Atlas free cluster | 512 MB | Only text data in MongoDB. Files stay in R2 |
+| Vercel request body | About 4.5 MB | Files upload straight to storage, never through the app |
+| Free storage | 10 GB across all weddings | Browser compression, and a per-wedding cap such as 2 GB, tracked through `photos.sizeBytes` |
+| Atlas free cluster | 512 MB | Only text data in MongoDB. Files stay in storage |
 
 ### Monitoring and backups
 
 - Vercel's logs show every request and error. Each route logs failures with the route name and `weddingId`, never passwords or tokens.
 - Export the production database weekly with `mongodump`, since the free cluster has no automatic backups.
-- R2 objects aren't backed up separately in v1. Admins and Managers can download the full gallery as a zip after the wedding.
+- Stored objects aren't backed up separately in v1. Admins and Managers can download the full gallery as a zip after the wedding.
 
 ### Local development
 
 1. Clone the repo, run `npm install`, and copy `.env.example` to `.env.local`.
-2. Point `MONGODB_URI` at the development database and `R2_BUCKET` at the development bucket.
+2. Point `MONGODB_URI` at the development database and `STORAGE_KEY_PREFIX` at `local` (the default), so development objects stay apart from production's in the shared bucket.
 3. Run `npm run dev` and open `localhost:3000`.
 4. Add `localhost:3000` to the development bucket's CORS rules so uploads work locally.
 

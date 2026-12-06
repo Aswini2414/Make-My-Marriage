@@ -183,8 +183,8 @@ export async function checkSlug(weddingId: string, slug: string): Promise<SlugCh
  * Deletes the wedding and everything that belongs to it, in one transaction. Memberships
  * are kept but set to removed, as docs/database-design.md says (Data lifecycle).
  *
- * Every module that adds a wedding-scoped collection must add its delete here, and the R2
- * files under weddings/<id>/ must be deleted after this commits (files module, Phase 8).
+ * Every module that adds a wedding-scoped collection must add its delete here, and the stored
+ * files under <prefix>/weddings/<id>/ (weddingKeyPrefix) must be deleted after this commits (files module, Phase 8).
  *
  * Guests are deleted here by weddingId. When a later phase adds something that points at guests,
  * its whole collection goes here too: rsvps and invitationSends (Phase 4), gifts (Phase 5).

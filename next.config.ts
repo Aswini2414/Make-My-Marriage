@@ -2,17 +2,28 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
 
-// Photos and receipts are uploaded to and viewed from R2 with signed URLs.
-const R2_ORIGIN = "https://*.r2.cloudflarestorage.com";
+// Photos and receipts are uploaded to and viewed from S3-compatible private storage (Backblaze B2)
+// with signed URLs. With path-style URLs the host is the endpoint itself. Without B2_ENDPOINT
+// (the build does not need it) any Backblaze S3 host is allowed.
+function storageOrigin(): string {
+  try {
+    const url = new URL(process.env.B2_ENDPOINT ?? "");
+    if (url.protocol === "https:") return url.origin;
+  } catch {
+    // not set, or not an address: use the default below
+  }
+  return "https://s3.*.backblazeb2.com";
+}
+const STORAGE_ORIGIN = storageOrigin();
 
 const csp = [
   "default-src 'self'",
   // Next.js injects inline scripts; dev mode also needs eval for fast refresh.
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  `img-src 'self' data: blob: ${R2_ORIGIN}`,
+  `img-src 'self' data: blob: ${STORAGE_ORIGIN}`,
   "font-src 'self'",
-  `connect-src 'self' ${R2_ORIGIN}`,
+  `connect-src 'self' ${STORAGE_ORIGIN}`,
   // YouTube Live embeds on the wedding website.
   "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",

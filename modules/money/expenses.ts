@@ -233,7 +233,7 @@ export async function deleteExpense(weddingId: string, id: string): Promise<void
     weddingId: toObjectId(weddingId),
   });
   if (!deleted) throw new ApiError("NOT_FOUND");
-  // 5D: an expense with a receipt must also delete the file from R2 and lower
+  // 5D: an expense with a receipt must also delete the file from storage and lower
   // weddings.storageUsedBytes.
 }
 

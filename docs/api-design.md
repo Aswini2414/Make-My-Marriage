@@ -755,7 +755,7 @@ Returns `{ "items": [ … ], "nextCursor": "…", "totalPaise": 125000000 }`. `t
 
 Takes the expense object without `id` and `createdBy`. `amountPaise`, `date`, `category`, `paidBy` and `mode` are required. Returns `201` with `{ "expense": { … } }`.
 
-- `receiptKey` must be a key issued for this wedding with `purpose: "receipt"`. The server checks the file exists in R2 and records its size.
+- `receiptKey` must be a key issued for this wedding with `purpose: "receipt"`. The server checks the file exists in S3-compatible private storage (Backblaze B2) and records its size.
 - 400 `UNKNOWN_CATEGORY` for a category not in the list.
 
 ### GET /api/expenses/summary
@@ -823,7 +823,7 @@ At most 5,000 rows: more is a 400 `VALIDATION_FAILED` (`fields.filters`) asking 
 { "purpose": "receipt", "contentType": "image/jpeg", "sizeBytes": 850000 }
 
 // 200 Response
-{ "key": "weddings/…/receipts/….jpg", "uploadUrl": "https://…r2.cloudflarestorage.com/…", "expiresIn": 600 }
+{ "key": "<prefix>/weddings/…/receipts/….jpg", "uploadUrl": "https://…backblazeb2.com/…", "expiresIn": 600 }
 ```
 
 | `purpose` | Allowed types | Size limit |
@@ -1252,9 +1252,9 @@ An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the sa
 { "saved": 48, "missing": ["…"] }
 ```
 
-- The server checks each file and its thumbnail exist in R2 before saving the photo record.
+- The server checks each file and its thumbnail exist in S3-compatible private storage (Backblaze B2) before saving the photo record.
 - `missing` lists photo IDs whose upload didn't arrive, so the page can offer a retry.
-- A photo ID is only accepted if its file exists in this wedding's folder in R2, which only a signed URL issued for this wedding can create.
+- A photo ID is only accepted if its file exists in this wedding's folder in S3-compatible private storage (Backblaze B2) (`<prefix>/weddings/<weddingId>/`), which only a signed URL issued for this wedding can create.
 
 ## Error codes
 

@@ -205,7 +205,7 @@ The app is one Next.js app in TypeScript with MongoDB Atlas, using free-tier ser
 | Backend | Next.js route handlers on Node.js | REST API, permission checks, email sending |
 | Database | MongoDB (Atlas free tier) with Mongoose | All wedding data |
 | Auth | JWT with bcrypt-hashed passwords | Login, sessions, password reset |
-| Photo storage | Cloudflare R2 | Store photos and receipts, compressed in the browser before upload |
+| Photo storage | S3-compatible private storage (Backblaze B2) | Store photos and receipts, compressed in the browser before upload |
 | Email | Nodemailer with an SMTP provider (Resend; Gmail as a fallback) | Invitations, RSVP reminders, password reset |
 | QR codes | `qrcode` npm package | Printable upload QR codes |
 | Excel and CSV | `exceljs` and `papaparse` | Guest import, Money exports |

@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 
-// Environment variables are validated per area, so a missing R2 or email setting only
+// Environment variables are validated per area, so a missing storage or email setting only
 // fails the feature that needs it, with a clear message, instead of every request.
 // A message names the variable and what is wrong with it. It never contains a value: values
 // can be secrets (SMTP_PASSWORD is an API key).
@@ -15,12 +15,20 @@ const coreSchema = z.object({
   APP_URL: z.url(),
 });
 
-const r2Schema = z.object({
-  R2_ACCOUNT_ID: z.string().min(1),
-  R2_ACCESS_KEY_ID: z.string().min(1),
-  R2_SECRET_ACCESS_KEY: z.string().min(1),
-  R2_BUCKET: z.string().min(1),
+// ---- file storage ----
+// S3-compatible private storage (Backblaze B2). Checked only when the files area is used.
+
+const storageSchema = z.object({
+  B2_BUCKET_NAME: z.string().min(1),
+  B2_REGION: z.string().min(1),
+  B2_ENDPOINT: z.url({ protocol: /^https$/ }),
+  B2_APPLICATION_KEY_ID: z.string().min(1),
+  B2_APPLICATION_KEY: z.string().min(1),
 });
+
+const prefixSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,32}$/, "Use 1 to 32 letters, digits, - or _ (no slashes)");
 
 // ---- email ----
 // Any SMTP provider (Resend in production). The old Gmail pair still works as a fallback.
@@ -82,7 +90,7 @@ function parse<T extends z.ZodType>(
 }
 
 let core: z.infer<typeof coreSchema> | undefined;
-let r2: z.infer<typeof r2Schema> | undefined;
+let storage: z.infer<typeof storageSchema> | undefined;
 let email: EmailConfig | undefined;
 let warned = false;
 
@@ -91,7 +99,38 @@ export const coreEnv = () => (core ??= parse(coreSchema, "core"));
 export const appUrl = () => parse(coreSchema.pick({ APP_URL: true }), "core").APP_URL;
 /** MONGODB_URI alone, so `npm run db:indexes` can run against any database with just this set. */
 export const mongoUri = () => parse(coreSchema.pick({ MONGODB_URI: true }), "database").MONGODB_URI;
-export const r2Env = () => (r2 ??= parse(r2Schema, "R2"));
+/** The file storage settings, checked the first time the files area is used. */
+export const storageEnv = () => (storage ??= parse(storageSchema, "storage"));
+
+/** Forgets the cached storage settings. For tests that change the environment. */
+export function resetStorageConfig(): void {
+  storage = undefined;
+}
+
+/**
+ * The first part of every object key, so local and production objects never mix in a shared
+ * bucket: STORAGE_KEY_PREFIX, else "prod" in production and "local" everywhere else.
+ */
+export function storageKeyPrefix(): string {
+  const set = nonEmptyEnv().STORAGE_KEY_PREFIX;
+  if (set === undefined) return process.env.NODE_ENV === "production" ? "prod" : "local";
+  return parse(z.object({ STORAGE_KEY_PREFIX: prefixSchema }), "storage", {
+    STORAGE_KEY_PREFIX: set,
+  }).STORAGE_KEY_PREFIX;
+}
+
+const keyPart = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const keyExt = z.string().regex(/^[a-z0-9]{1,8}$/);
+
+/** `<prefix>/weddings/<weddingId>/`: everything a wedding owns in the bucket starts with this. */
+export function weddingKeyPrefix(weddingId: string): string {
+  return `${storageKeyPrefix()}/weddings/${keyPart.parse(weddingId)}/`;
+}
+
+/** `<prefix>/weddings/<weddingId>/<area>/<id>.<ext>`. Every part is checked, so no path tricks. */
+export function objectKey(weddingId: string, area: string, id: string, ext: string): string {
+  return `${weddingKeyPrefix(weddingId)}${keyPart.parse(area)}/${keyPart.parse(id)}.${keyExt.parse(ext)}`;
+}
 
 const NOT_CONFIGURED =
   "Email is not configured. Set SMTP_HOST, SMTP_USER, SMTP_PASSWORD and EMAIL_FROM_ADDRESS " +

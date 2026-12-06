@@ -22,7 +22,7 @@ This document defines every MongoDB collection for version 1 of Make My Marriage
 | Text | Trimmed on save. Emails are stored lowercase |
 | Enums | Stored as lowercase strings, such as `admin` or `manager`. The allowed values are listed with each field |
 | Tokens | Never stored in plain form. Every token is looked up by its SHA-256 hash, a 64-character hex string. Guest invitation and QR tokens, which must be re-sent or re-printed, are also stored encrypted with AES-256-GCM using a server key. Member invite and password reset tokens are hash only |
-| Files | Never stored in MongoDB. Documents keep the R2 object key only |
+| Files | Never stored in MongoDB. Documents keep the object key only, in S3-compatible private storage (Backblaze B2) |
 | Deletes | Records are deleted outright, except `memberships`, which change to status `removed` so the history of who was in a workspace is kept |
 
 ### Field table legend
@@ -140,7 +140,7 @@ One document per workspace. It holds the wedding details and the website setting
 | `brideName` | String | Yes | 1 to 60 characters |
 | `groomName` | String | Yes | 1 to 60 characters |
 | `weddingDate` | String | Yes | `YYYY-MM-DD`. Drives the dashboard countdown |
-| `coverPhotoKey` | String | No | R2 key of the cover photo |
+| `coverPhotoKey` | String | No | Object key of the cover photo |
 | `slug` | String | Yes | Unique. Lowercase letters, digits and hyphens, 3 to 60 characters. Suggested from the names, such as `priya-weds-ravi`, and editable by Admins |
 | `theme` | String | Yes | `classic`, `floral`, `modern` or `royal`. Default `classic` |
 | `websitePublished` | Boolean | Yes | Default `false`. When false, the website address shows "not available" |
@@ -258,7 +258,7 @@ One line in the expense log.
 | `paidBy` | String | Yes | 1 to 80 characters. The person's name, typed in, since the payer may not be a member |
 | `mode` | String | Yes | `cash`, `upi`, `card` or `bank_transfer` |
 | `note` | String | No | Up to 500 characters |
-| `receiptKey` | String | No | R2 key of the receipt image or PDF |
+| `receiptKey` | String | No | Object key of the receipt image or PDF |
 | `receiptSizeBytes` | Int | No | Added to `weddings.storageUsedBytes` |
 | `createdBy` | ObjectId | Yes | Refers to `users`. Who recorded it |
 
@@ -372,14 +372,14 @@ One uploaded photo.
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
 | `qrCodeId` | ObjectId | Yes | Refers to `qrCodes`. The code it was uploaded through, kept even if that code is later deleted |
 | `eventId` | ObjectId | No | Copied from the QR code. Empty for whole-wedding uploads |
-| `key` | String | Yes | R2 key, `weddings/<weddingId>/photos/<photoId>.jpg` |
-| `thumbKey` | String | Yes | R2 key, `weddings/<weddingId>/photos/<photoId>_thumb.jpg` |
+| `key` | String | Yes | Object key, `<prefix>/weddings/<weddingId>/photos/<photoId>.jpg` |
+| `thumbKey` | String | Yes | Object key, `<prefix>/weddings/<weddingId>/photos/<photoId>_thumb.jpg` |
 | `uploaderName` | String | No | Up to 60 characters, typed by the guest |
 | `sizeBytes` | Int | Yes | Full image plus thumbnail, up to 2.5 MB |
 | `width`, `height` | Int | No | Pixels, so the gallery can lay out before images load |
 | `hidden` | Boolean | Yes | Default `false`. Hidden photos never reach the public gallery |
 
-The `photoId` is created by the server before upload, when it issues the signed URLs, so the R2 key and the document share one ID.
+The `photoId` is created by the server before upload, when it issues the signed URLs, so the object key and the document share one ID.
 
 ## System collections
 
@@ -545,12 +545,12 @@ MongoDB doesn't enforce references between collections, so the app keeps them co
 
 | When this is deleted | The app also |
 | --- | --- |
-| A wedding | Deletes every document with its `weddingId` in all 12 wedding collections, deletes every R2 object under `weddings/<weddingId>/`, and sets its members' memberships to `removed`. Entries it published to `sharedVendors` stay, since other weddings may use them |
+| A wedding | Deletes every document with its `weddingId` in all 12 wedding collections, deletes every stored object under `<prefix>/weddings/<weddingId>/`, and sets its members' memberships to `removed`. Entries it published to `sharedVendors` stay, since other weddings may use them |
 | An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos keep their place, with `eventId` cleared |
 | A guest | Deletes their `rsvps`, and clears `guestId` on their gifts. The gift's `giverName` stays |
 | A vendor | Clears `vendorId` on its expenses. The expenses themselves stay, since the money was spent |
-| A photo | Deletes the full image and thumbnail from R2, and lowers `weddings.storageUsedBytes` |
-| A receipt, or an expense with one | Deletes the file from R2, and lowers `weddings.storageUsedBytes` |
+| A photo | Deletes the full image and thumbnail from storage, and lowers `weddings.storageUsedBytes` |
+| A receipt, or an expense with one | Deletes the file from storage, and lowers `weddings.storageUsedBytes` |
 | A member (set to `removed`) | Leaves their tasks assigned to them, so the task list shows a removed member who needs reassigning. Records they created keep `createdBy` |
 
 Deleting an event shows a confirmation with what it touches, such as "Removes 120 RSVPs and 1 QR code".
@@ -562,7 +562,7 @@ Atlas clusters, the free one included, support multi-document transactions. The 
 - **Accepting a member invite:** create or find the user, create the membership, and mark the invite accepted.
 - **Changing or removing an Admin:** count active Admins and update the membership in one transaction, so two Admins demoting each other at once can't leave the wedding with none.
 - **Deleting an event:** all the clean-up writes above.
-- **Deleting a wedding:** all database deletes in one transaction. The R2 files are deleted after it commits. If that step fails, the leftover keys are logged for a retry, since files with no record are harmless.
+- **Deleting a wedding:** all database deletes in one transaction. The stored files are deleted after it commits. If that step fails, the leftover keys are logged for a retry, since files with no record are harmless.
 
 Everything else is a single write and needs no transaction.
 
