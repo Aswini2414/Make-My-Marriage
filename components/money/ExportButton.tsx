@@ -6,7 +6,7 @@ import { DownloadOutlineIcon } from "@/components/icons";
 import { downloadFile } from "@/lib/download";
 
 /** "Export to Excel": downloads the log with the filters now on. A failure is a quiet line. */
-export function ExportButton({ path }: { path: string }) {
+export function ExportButton({ path, fallbackName }: { path: string; fallbackName: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
 
@@ -14,7 +14,7 @@ export function ExportButton({ path }: { path: string }) {
     if (busy) return;
     setBusy(true);
     setMessage(undefined);
-    const result = await downloadFile(path, "make-my-marriage-expenses.xlsx");
+    const result = await downloadFile(path, fallbackName);
     setBusy(false);
     if (!result.ok) setMessage(result.message);
   }

@@ -4,7 +4,6 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
 import { DateField } from "@/components/form/DateField";
 import { FormBanner } from "@/components/form/FormBanner";
-import { describe, FieldFrame, inputClass } from "@/components/form/Field";
 import { Select } from "@/components/form/Select";
 import { TextArea } from "@/components/form/TextArea";
 import { TextField } from "@/components/form/TextField";
@@ -30,6 +29,7 @@ import {
   PAYMENT_MODES,
 } from "@/modules/money/schema";
 import type { ExpenseItem } from "@/modules/money/types";
+import { RupeeField } from "./RupeeField";
 
 type Props = {
   /** The expense being edited, or undefined to add a new one. */
@@ -180,30 +180,12 @@ export function ExpenseDrawer({
         {banner && <FormBanner>{banner}</FormBanner>}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FieldFrame id="amount" caps label="Amount" error={errors.amount}>
-            <div className="relative">
-              <input
-                id="amount"
-                name="amount"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="0"
-                value={values.amount}
-                onChange={(e) => change({ amount: e.target.value })}
-                {...describe("amount", errors.amount)}
-                className={`${inputClass(!!errors.amount)} pl-8 tabular-nums`}
-              />
-              {/* The rupee sign sits in the input's left padding. */}
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-sm ${
-                  errors.amount ? "text-error" : "text-ink-secondary"
-                }`}
-              >
-                ₹
-              </span>
-            </div>
-          </FieldFrame>
+          <RupeeField
+            id="amount"
+            value={values.amount}
+            error={errors.amount}
+            onChange={(amount) => change({ amount })}
+          />
           <DateField
             id="date"
             caps

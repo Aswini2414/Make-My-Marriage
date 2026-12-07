@@ -805,7 +805,8 @@ At most 5,000 rows: more is a 400 `VALIDATION_FAILED` (`fields.filters`) asking 
 
 - `POST /api/gifts` needs `giverName`, plus `cashPaise` or `itemDescription` or both. 400 `GIFT_EMPTY` if both are missing.
 - When `guestId` is sent without `giverName`, the guest's name is used.
-- `GET /api/gifts` takes `eventId`, `returnGiftDone` (`true` or `false`), `q` (giver, item, return gift and note), `limit` and `cursor`, newest recorded first, and returns `totalCashPaise` for the filters.
+- `GET /api/gifts` takes `eventId`, `returnGiftDone` (`true` or `false`), `type` (`cash`: has a cash amount, or `item`: has an item), `q` (giver, item, return gift and note), `limit` and `cursor`, newest recorded first, and returns `totalCashPaise` and `count` (the rows matching the filters, not only this page). `returnGiftDone` only matches gifts that have a return gift written down; the export takes the same filters.
+- A return gift is **done** when one is written down and handed over, **pending** when one is written down and not handed over, and neither when none is written down. `returnGiftDone` is stored `false` when `POST` sends no `returnGift`; a `PATCH` that sets it `true` with no return gift (stored or sent) is 400 on `returnGift`; taking the return gift away (`returnGift: null`) sets it back to `false`.
 - `POST` and `PATCH /api/gifts/:id` answer `{ "gift": { … } }` (201 for `POST`). `cashPaise` follows the expense amount rule. A `PATCH` that would leave neither cash nor an item is 400 `GIFT_EMPTY`.
 - A gift keeps its own copy of the giver's name. A `PATCH` that picks another guest without `giverName` takes that guest's name; `guestId: null` unlinks and keeps the name.
 - A `guestId` or `eventId` that is not this wedding's is a 400 on that field.
@@ -816,7 +817,7 @@ At most 5,000 rows: more is a 400 `VALIDATION_FAILED` (`fields.filters`) asking 
 { "totalCashPaise": 45000000, "giftCount": 210, "itemCount": 64, "returnGiftsDone": 172, "returnGiftsPending": 38 }
 ```
 
-`returnGiftsPending` counts every gift whose return gift is not marked done, so done plus pending is `giftCount`.
+`returnGiftsDone` and `returnGiftsPending` count only gifts with a return gift written down, so they add up to the gifts that have one, not to `giftCount`.
 
 ### POST /api/files/upload-url
 

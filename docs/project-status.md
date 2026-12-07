@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 7, 2026 (Phase 5, step 5B: the Money page, Expenses tab) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5A, the Money backend (see `git log`)
+**Last updated:** Dec 7, 2026 (Phase 5, step 5C: the Money page, Gifts tab) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5B, the Expenses tab (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -14,15 +14,27 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
-| 5. Money: expenses and gifts | 🟡 In progress (5A backend, 5B Expenses page) |
+| 5. Money: expenses and gifts | 🟡 In progress (5A backend, 5B Expenses page, 5C Gifts page) |
 | 6. Vendors | ⬜ Not started |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 5, step **5C: the Money page, Gifts tab** (the API is ready). Receipt photos (file storage, step 5D) and the dashboard's total-spent card come after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
+**Next up:** Phase 5, step **5D: receipt photos** (the files module, upload and view on the Expenses tab). The dashboard's total-spent card comes after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
 
 ## Done
+
+### Phase 5, step 5C: the Money page, Gifts tab
+
+- `/money/gifts` from the Stitch screen "Desktop Money Gifts (All States)": "Gifts and *blessings*", four cards (cash received, gifts logged, return gifts given, return gifts pending), filters in the address bar (search, event, type, return gift) with chips, "Clear filters" and, while Pending is on, "N return gifts are still to be given". The log is a table on desktop and cards on phones, 25 per page, with "Showing 1–25 of N" and "Cash received on these rows". Add and Edit panel, delete confirmation ("Keep gift" / "Delete gift"), Export to Excel, empty, loading and error states.
+- The giver is picked from the guest list (an accessible combobox that searches `GET /api/guests`) or typed by hand. A picked guest stores the link and copies the name; editing the name afterwards drops the link. A gift whose guest was deleted keeps the name and loses the "From guest list" chip (the API already unlinks it).
+- Return gift: a switch, "What was given back", "Already handed over", and in Edit "Mark return gift as given" (ticks the box and saves the whole form, so nothing typed is lost). Switching the return gift off clears it.
+- Shared with 5B instead of copied: the list engine (`components/money/useFilteredList.ts`: address-bar filters, debounced search, keyset pages, stale answers dropped, Back/Forward, refresh on tab focus), `MoneyHeader` (now takes a title and subtitle), `ExportButton`, `FilterChips`, `SearchBox`, `StatCard`, `RupeeField`, `ConfirmDeleteModal`, and the skeleton, error and no-match states. `ExpensesView` was rewritten on the engine; its 5B tests pass unchanged apart from props.
+- **API changes (approved):** the pending rule now needs a return gift written down (done = written down and handed over, pending = written down and not handed over, neither when none is planned), so the summary and the `returnGiftDone` filter (and the export) count the same rows the table shows as Pending and Given. `returnGiftDone` is stored `false` without a return gift, `PATCH returnGiftDone: true` with none is 400 on `returnGift`, and clearing the return gift resets it. New `type=cash|item` filter and `count` on `GET /api/gifts`. `docs/api-design.md` and the 5A tests updated.
+- `npm run db:seed` also adds 8 guests and 14 gifts to the sample wedding (a wedding seeded by 5B gets them on the next run).
+- Tests: `tests/money/gift-format.test.ts`, `tests/money/gifts-components.test.tsx` (jsdom, fake `fetch`), backend cases in `tests/modules/money.test.ts`. Checked by hand in Chrome at 1280 and 390 wide against the seeded data, by API (other-wedding access, Manager, removed member, bad input).
+- **Manual test and code review fixes (Dec 7):** a search typed just before changing another filter or pressing Next is no longer dropped (the list engine cancelled the pending search on the page's own address-bar writes; now only on a real Back/Forward); the empty-state gift icon is the Material Symbols "redeem" glyph; "Mark return gift as given" ticks the box at once so a failed save leaves the form as it was sent; the guest picker only sets `aria-controls` while its list is open. Tested by hand: paging over 55 gifts, odd URLs, hostile text, search characters, validation limits, double-click save, two-tab changes, keyboard-only add, export filters, the return-gift rules by API.
+- Not matched to the design: the table has Edit only (delete lives in the panel, as asked; the design also shows a row Delete link); a gift with both cash and an item shows both in the Gift column and opens as Cash (the design has one or the other); the cards stay whole-wedding while filters are on (the summary API takes no filters); the toggle is white with a lilac selected tab on both Money tabs (5B's selected tab was plum); the search box is now 48px on both tabs (5B had 44px).
 
 ### Phase 5, step 5B: the Money page, Expenses tab
 
@@ -411,7 +423,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-The Money page (5B onwards) and Phases 6–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations and Members is still a placeholder heading, and so are the public pages (`/w`, `/i`, `/u`).
+Receipt photos (5D) and Phases 6–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations and Members is still a placeholder heading, and so are the public pages (`/w`, `/i`, `/u`).
 
 ## Decisions made during the build
 
@@ -419,6 +431,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 7, 2026 | Phase 5C, approved: a return gift is pending or done only when one is written down (was: every gift not marked done), so the cards, the Pending filter and the table agree; `type` filter and `count` added to the gifts list. My calls: the Expenses/Gifts toggle is white with a lilac selected tab on both tabs; Money search boxes are 48px; the list engine is shared (`useFilteredList`) instead of copied; "Mark return gift as given" saves the whole form; a gift with both cash and an item opens as Cash and keeps its item until Item is chosen. |
 | Dec 7, 2026 | Phase 5B, approved: `count` and `lastDate` added to the expense summary, and `count` to the expense list (additive), so the cards and "Showing 1–25 of N" are exact. Component tests use jsdom and Testing Library (pinned dev dependencies). `db:seed` creates sample Money data in the `_dev` database. |
 | Dec 7, 2026 | Phase 5B, my calls: the footer total says "Total of the rows matching these filters" (or "all expenses"), since `totalPaise` is the filtered total, not the page's; `formatPaise` shows two digits for paise; "General" for no event; no receipt or vendor code until 5D and Phase 6. |
 | Dec 6, 2026 | **Cloudflare R2 replaced by S3-compatible private storage (Backblaze B2).** Cloudflare R2 needed a credit card, so B2 was chosen; Vercel Blob was the fallback considered. The provider can be swapped by changing the `B2_*` variables, because the helper only speaks the S3 API. Design unchanged (private bucket, short-lived signed PUT and GET URLs, browser-side compression, per-wedding size cap, every key scoped by `weddingId`). |

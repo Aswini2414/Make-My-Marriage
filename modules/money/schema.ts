@@ -232,6 +232,7 @@ export const updateGiftSchema = z
 const giftFilterShape = {
   eventId: optional(eventId),
   returnGiftDone: optional(z.enum(["true", "false"]).transform((v) => v === "true")),
+  type: optional(z.enum(["cash", "item"], { error: "Choose cash or item." })),
   q: search,
 };
 

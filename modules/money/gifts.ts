@@ -30,6 +30,10 @@ import type { GiftItem, GiftList, GiftSummary } from "./types";
 
 export type GiftDoc = GiftAttrs & { _id: Types.ObjectId; createdAt?: Date };
 
+const NO_RETURN_GIFT = "Say what was given back.";
+const noReturnGift = () =>
+  new ApiError("VALIDATION_FAILED", undefined, { fields: { returnGift: NO_RETURN_GIFT } });
+
 const emptyGift = () =>
   new ApiError("GIFT_EMPTY", GIFT_EMPTY_MESSAGE, { fields: { cashPaise: GIFT_EMPTY_MESSAGE } });
 
@@ -38,7 +42,12 @@ export function giftMatch(wid: Types.ObjectId, f: GiftFilters): Record<string, u
   return {
     weddingId: wid,
     ...(f.eventId ? { eventId: toObjectId(f.eventId) } : {}),
-    ...(f.returnGiftDone === undefined ? {} : { returnGiftDone: f.returnGiftDone }),
+    // A return gift is done or pending only when one is written down.
+    ...(f.returnGiftDone === undefined
+      ? {}
+      : { returnGiftDone: f.returnGiftDone, returnGift: { $exists: true } }),
+    ...(f.type === "cash" ? { cashPaise: { $exists: true } } : {}),
+    ...(f.type === "item" ? { itemDescription: { $exists: true } } : {}),
     ...(f.q
       ? { $and: [searchIn(f.q, ["giverName", "itemDescription", "returnGift", "note"])] }
       : {}),
@@ -90,8 +99,9 @@ export async function listGifts(weddingId: string, query: ListGiftsQuery): Promi
     const after = { $or: [{ createdAt: { $lt: at } }, { createdAt: at, _id: { $lt: id } }] };
     pageMatch = { ...match, $and: [...((match.$and as unknown[]) ?? []), after] };
   }
-  const [totalCashPaise, found] = await Promise.all([
+  const [totalCashPaise, count, found] = await Promise.all([
     sumGiftCash(match),
+    Gift.countDocuments(match),
     Gift.find(pageMatch)
       .sort({ createdAt: -1, _id: -1 })
       .limit(query.limit + 1)
@@ -105,6 +115,7 @@ export async function listGifts(weddingId: string, query: ListGiftsQuery): Promi
       ? { nextCursor: encodeCursor(last.createdAt!.getTime(), last._id) }
       : {}),
     totalCashPaise,
+    count,
   };
 }
 
@@ -141,7 +152,8 @@ export async function createGift(
           ...(input.itemDescription ? { itemDescription: input.itemDescription } : {}),
           ...(input.eventId ? { eventId: await linkEvent(wid, input.eventId, session) } : {}),
           ...(input.returnGift ? { returnGift: input.returnGift } : {}),
-          returnGiftDone: input.returnGiftDone,
+          // Never done without a return gift written down.
+          returnGiftDone: !!input.returnGift && input.returnGiftDone,
           ...(input.note ? { note: input.note } : {}),
           createdBy: toObjectId(userId),
         },
@@ -169,12 +181,16 @@ export async function updateGift(
       input.itemDescription === undefined ? existing.itemDescription : input.itemDescription,
   };
   if (!giftHasValue(merged)) throw emptyGift();
+  const returnGift = input.returnGift === undefined ? existing.returnGift : input.returnGift;
+  if (input.returnGiftDone === true && !returnGift) throw noReturnGift();
 
   // The same rule as part of the write: two people each clearing the other half at the same
   // moment must not leave a gift with neither.
   const keeps: Record<string, unknown> = {};
   if (input.cashPaise === null && !input.itemDescription) keeps.itemDescription = { $exists: true };
   if (input.itemDescription === null && !input.cashPaise) keeps.cashPaise = { $exists: true };
+  // Marking it done needs the return gift to still be there.
+  if (input.returnGiftDone === true && !input.returnGift) keeps.returnGift = { $exists: true };
 
   const linksGuest = !!input.guestId;
   const save = async (session?: ClientSession) => {
@@ -185,6 +201,8 @@ export async function updateGift(
       if (value === null || value === "") unset[key] = 1;
       else if (value !== undefined) set[key] = value;
     }
+    // Taking the return gift away takes "done" with it.
+    if (input.returnGift === null || input.returnGift === "") set.returnGiftDone = false;
     if (input.eventId && session) set.eventId = await linkEvent(wid, input.eventId, session);
     if (input.guestId && session) {
       const guest = await linkGuest(wid, input.guestId, session);
@@ -210,8 +228,14 @@ export async function updateGift(
       { returnDocument: "after", runValidators: true, ...(session ? { session } : {}) },
     ).lean<GiftDoc>();
     if (updated) return updated;
-    const still = await Gift.exists({ _id: existing._id, weddingId: wid }).session(session ?? null);
-    throw still ? emptyGift() : new ApiError("NOT_FOUND");
+    const now = await Gift.findOne({ _id: existing._id, weddingId: wid })
+      .select("returnGift")
+      .session(session ?? null)
+      .lean();
+    if (!now) throw new ApiError("NOT_FOUND");
+    throw input.returnGiftDone === true && !input.returnGift && !now.returnGift
+      ? noReturnGift()
+      : emptyGift();
   };
   const transaction = linksGuest || !!input.eventId;
   return itemOf(wid, transaction ? await inTransaction(save) : await save());
@@ -228,7 +252,9 @@ export async function deleteGift(weddingId: string, id: string): Promise<void> {
 
 export async function giftSummary(weddingId: string): Promise<GiftSummary> {
   await connectDb();
-  const [row] = await Gift.aggregate<Omit<GiftSummary, "returnGiftsPending">>([
+  const [row] = await Gift.aggregate<
+    Omit<GiftSummary, "returnGiftsPending"> & { returnGiftsWritten: number }
+  >([
     { $match: { weddingId: toObjectId(weddingId) } },
     {
       $group: {
@@ -238,7 +264,19 @@ export async function giftSummary(weddingId: string): Promise<GiftSummary> {
         itemCount: {
           $sum: { $cond: [{ $gt: [{ $ifNull: ["$itemDescription", ""] }, ""] }, 1, 0] },
         },
-        returnGiftsDone: { $sum: { $cond: ["$returnGiftDone", 1, 0] } },
+        // Done and pending count only gifts with a return gift written down.
+        returnGiftsDone: {
+          $sum: {
+            $cond: [
+              { $and: ["$returnGiftDone", { $gt: [{ $ifNull: ["$returnGift", ""] }, ""] }] },
+              1,
+              0,
+            ],
+          },
+        },
+        returnGiftsWritten: {
+          $sum: { $cond: [{ $gt: [{ $ifNull: ["$returnGift", ""] }, ""] }, 1, 0] },
+        },
       },
     },
   ]);
@@ -249,6 +287,6 @@ export async function giftSummary(weddingId: string): Promise<GiftSummary> {
     giftCount,
     itemCount: row?.itemCount ?? 0,
     returnGiftsDone,
-    returnGiftsPending: giftCount - returnGiftsDone,
+    returnGiftsPending: (row?.returnGiftsWritten ?? 0) - returnGiftsDone,
   };
 }

@@ -1,23 +1,58 @@
 import type { Metadata } from "next";
-import { MoneyHeader } from "@/components/money/MoneyHeader";
+import { GiftsView } from "@/components/money/gifts/GiftsView";
 import { pageMember } from "@/lib/page-access";
+import { listEvents } from "@/modules/events/service";
+import { walkToPage } from "@/modules/guests/format";
+import { dropUnknownGiftEvent, GIFT_PAGE_SIZE, parseGiftFilters } from "@/modules/money/giftFormat";
+import { listGiftsQuery } from "@/modules/money/schema";
+import { giftSummary, listGifts } from "@/modules/money/service";
+import type { GiftList } from "@/modules/money/types";
 
 export const metadata: Metadata = { title: "Gifts" };
 
-// The Gifts tab arrives in step 5C. The API is ready; only the page is missing.
-export default async function GiftsPage() {
-  await pageMember();
+export default async function GiftsPage({ searchParams }: PageProps<"/money/gifts">) {
+  const { member } = await pageMember();
+  // The layout has already sent anyone without a wedding to onboarding. Admins and Managers are
+  // the only members there are, the same two roles the Money API allows.
+  const { wedding } = member!;
+
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    const first = Array.isArray(value) ? value[0] : value;
+    if (first !== undefined) params.set(key, first);
+  }
+
+  const [events, summary] = await Promise.all([listEvents(wedding.id), giftSummary(wedding.id)]);
+  const asked = dropUnknownGiftEvent(parseGiftFilters(params), events);
+
+  const queryFor = (cursor?: string) =>
+    listGiftsQuery.parse({
+      q: asked.q || undefined,
+      eventId: asked.eventId,
+      type: asked.type,
+      returnGiftDone: asked.returnGift
+        ? asked.returnGift === "done"
+          ? "true"
+          : "false"
+        : undefined,
+      limit: GIFT_PAGE_SIZE,
+      cursor,
+    });
+  // Pages are keyset-based, so page N is reached by following the cursors, here in-process.
+  const walked =
+    asked.page === 1
+      ? undefined
+      : await walkToPage<GiftList>((cursor) => listGifts(wedding.id, queryFor(cursor)), asked.page);
+  const page = walked?.page ?? 1;
+  const cursors = walked?.cursors ?? [undefined];
+  const list = await listGifts(wedding.id, queryFor(cursors[page - 1]));
+  if (list.nextCursor) cursors[page] = list.nextCursor;
+
   return (
-    <main className="flex flex-1 flex-col gap-6 px-4 py-6 sm:gap-8 sm:p-8">
-      <MoneyHeader active="gifts" />
-      <div className="mx-auto my-4 w-full max-w-[460px] rounded-card border border-border bg-surface p-8 text-center shadow-card sm:p-12">
-        <h2 className="font-display text-[28px] leading-tight text-ink">
-          Gifts arrive in the <em className="text-champagne-deep">next update</em>
-        </h2>
-        <p className="mt-2 text-sm text-ink-secondary">
-          Your expenses are ready on the Expenses tab.
-        </p>
-      </div>
-    </main>
+    <GiftsView
+      initial={{ list, cursors, filters: { ...asked, page } }}
+      summary={summary}
+      events={events.map((e) => ({ id: e.id, name: e.name }))}
+    />
   );
 }

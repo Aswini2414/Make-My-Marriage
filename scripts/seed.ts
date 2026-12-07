@@ -9,10 +9,12 @@ import { connectDb } from "@/lib/db";
 import "@/lib/models";
 import { rupeesToPaise } from "@/lib/money";
 import { BCRYPT_COST } from "@/lib/passwords";
+import { encryptToken, generateToken, hashToken } from "@/lib/tokens";
 import { User } from "@/modules/auth/model";
 import { Event } from "@/modules/events/model";
+import { Guest } from "@/modules/guests/model";
 import { Membership } from "@/modules/members/model";
-import { Expense } from "@/modules/money/model";
+import { Expense, Gift } from "@/modules/money/model";
 import type { ExpenseCategory, PaymentMode } from "@/modules/money/schema";
 import { Wedding } from "@/modules/weddings/model";
 
@@ -74,6 +76,153 @@ const ROWS: Row[] = [
   [2000, "2026-08-02", "gifts_return_gifts", "Haldi", "Radha", "cash"],
 ];
 
+// Guests the gifts below can come from. Gifts whose giver is not in this list were typed by hand.
+const GUESTS = [
+  { name: "Meena Reddy", relation: "Aunt", household: "Reddy family, Hyderabad" },
+  { name: "Suresh Naidu", relation: "Family friend", household: "Naidu family" },
+  { name: "Lakshmi Devi", relation: "Grandmother", household: "Devi family" },
+  { name: "Anil Kumar", relation: "Colleague", household: "Kumar family" },
+  { name: "Priya Varma", relation: "Cousin", household: "Varma family" },
+  { name: "Ramesh Chowdary", relation: "Uncle", household: "Chowdary family" },
+  { name: "Anitha Rao", relation: "Neighbour", household: "Rao family, Vizag" },
+  { name: "Sita Rao", relation: "Aunt", household: "Rao family, Vizag" },
+] as const;
+
+type GiftRow = [
+  giver: string,
+  fromGuest: boolean,
+  cashRupees: number | null,
+  item: string | null,
+  event: (typeof EVENTS)[number]["name"] | null,
+  returnGift: string | null,
+  handedOver: boolean,
+  note?: string,
+];
+
+// Cash, items, both; from the guest list and typed; return gift given, pending and none.
+const GIFT_ROWS: GiftRow[] = [
+  [
+    "Meena Reddy",
+    true,
+    25100,
+    null,
+    "Muhurtham",
+    "Silver coin and dry fruit box",
+    true,
+    "Blessings from Hyderabad family",
+  ],
+  [
+    "Suresh Naidu",
+    true,
+    null,
+    "Silver lamp",
+    "Engagement",
+    "Brass diya set",
+    false,
+    "Antique Kamakshi diya pair",
+  ],
+  [
+    "Lakshmi Devi",
+    true,
+    51000,
+    null,
+    "Muhurtham",
+    "Silk saree",
+    true,
+    "Envelope handed to Radha's mother",
+  ],
+  [
+    "Venkat Rao",
+    false,
+    11116,
+    null,
+    "Reception",
+    "Sweet box",
+    false,
+    "Colleague from Bengaluru office",
+  ],
+  [
+    "Anil Kumar",
+    true,
+    null,
+    "Kanjivaram stole",
+    "Haldi",
+    "Silver coin",
+    true,
+    "Handwoven zari border",
+  ],
+  ["Priya Varma", true, 21000, null, "Mehendi", "Bangle set", false, "Transfer via UPI"],
+  ["Ramesh Chowdary", true, 101000, null, "Muhurtham", "Silk saree", true, "Uncle's family shagun"],
+  [
+    "Sita Rao",
+    true,
+    null,
+    "Brass urli bowl",
+    "Reception",
+    "Dry fruit box",
+    false,
+    "Delivered to home address",
+  ],
+  ["Anitha Rao", true, 5100, null, "Engagement", null, false, "With handwritten card"],
+  [
+    "Gopal Murthy",
+    false,
+    2100,
+    "Tea set",
+    null,
+    null,
+    false,
+    "Both cash and a gift, no event noted",
+  ],
+  ["The Sharma family", false, 15000, null, "Reception", "Sweet box", true],
+  ["Kavya Menon", false, null, "Photo frame", "Haldi", null, false],
+  ["Dr. Prasad", false, 31000, null, "Muhurtham", "Silver coin", false, "From the hospital team"],
+  ["Uma Maheswari", false, 7500, null, null, null, false],
+];
+
+/** Adds sample guests and gifts to the sample wedding, once. Safe to run again. */
+async function addGifts(
+  weddingId: mongoose.Types.ObjectId,
+  createdBy: mongoose.Types.ObjectId,
+  events: Map<string, mongoose.Types.ObjectId>,
+) {
+  if (await Gift.exists({ weddingId })) return false;
+  const guests = new Map<string, mongoose.Types.ObjectId>();
+  for (const g of GUESTS) {
+    const existing = await Guest.findOne({ weddingId, name: g.name }).select("_id");
+    if (existing) guests.set(g.name, existing._id);
+    else {
+      const token = generateToken();
+      const created = await Guest.create({
+        weddingId,
+        ...g,
+        inviteTokenHash: hashToken(token),
+        inviteTokenEnc: encryptToken(token),
+      });
+      guests.set(g.name, created._id);
+    }
+  }
+  // Newest first on screen: the first row is recorded last.
+  const now = Date.now();
+  await Gift.insertMany(
+    GIFT_ROWS.map(([giver, fromGuest, cash, item, event, returnGift, done, note], i) => ({
+      weddingId,
+      giverName: giver,
+      ...(fromGuest && guests.has(giver) ? { guestId: guests.get(giver) } : {}),
+      ...(cash ? { cashPaise: rupeesToPaise(cash)! } : {}),
+      ...(item ? { itemDescription: item } : {}),
+      ...(event && events.get(event) ? { eventId: events.get(event) } : {}),
+      ...(returnGift ? { returnGift } : {}),
+      returnGiftDone: !!returnGift && done,
+      ...(note ? { note } : {}),
+      createdBy,
+      createdAt: new Date(now - i * 3_600_000),
+      updatedAt: new Date(now - i * 3_600_000),
+    })),
+  );
+  return true;
+}
+
 async function main() {
   if (process.env.NODE_ENV === "production") {
     throw new Error("Refusing to seed: NODE_ENV is production. db:seed is for development only.");
@@ -83,8 +232,15 @@ async function main() {
   if (!dbName.endsWith("_dev")) {
     throw new Error(`Refusing to seed "${dbName}". Point MONGODB_URI at mmm_dev.`);
   }
-  if (await Wedding.exists({ slug: SLUG })) {
-    console.log(`Seeding ${dbName}: the sample wedding already exists, nothing to do.`);
+  const sample = await Wedding.findOne({ slug: SLUG });
+  if (sample) {
+    // A wedding seeded by an earlier step gets the sample guests and gifts it is missing.
+    const known = new Map<string, mongoose.Types.ObjectId>();
+    for (const e of await Event.find({ weddingId: sample._id })) known.set(e.name, e._id);
+    const added = await addGifts(sample._id, sample.createdBy, known);
+    console.log(
+      `Seeding ${dbName}: the sample wedding already exists${added ? `; added ${GIFT_ROWS.length} sample gifts and ${GUESTS.length} guests` : ", nothing to do"}.`,
+    );
     console.log(`Sign in with ${SAMPLE_EMAIL} and the sample password from scripts/seed.ts.`);
     return;
   }
@@ -129,8 +285,10 @@ async function main() {
     })),
   );
 
+  await addGifts(wedding._id, user._id, events);
+
   console.log(
-    `Seeded ${dbName}: Radha and Krishna, ${EVENTS.length} events, ${ROWS.length} expenses.`,
+    `Seeded ${dbName}: Radha and Krishna, ${EVENTS.length} events, ${ROWS.length} expenses, ${GIFT_ROWS.length} gifts.`,
   );
   console.log(`Sign in with ${SAMPLE_EMAIL} and password ${SAMPLE_PASSWORD}`);
 }

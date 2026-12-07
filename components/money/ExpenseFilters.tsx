@@ -2,7 +2,6 @@
 
 import { DateField } from "@/components/form/DateField";
 import { InlineSelect } from "@/components/form/InlineSelect";
-import { CloseOutlineIcon, SearchIcon } from "@/components/icons";
 import {
   type ExpenseFilterState,
   type FilterKey,
@@ -15,6 +14,8 @@ import {
   MODE_LABELS,
   PAYMENT_MODES,
 } from "@/modules/money/schema";
+import { FilterChips } from "./FilterChips";
+import { SearchBox } from "./SearchBox";
 
 type Props = {
   /** The search box's own text, which updates as you type. */
@@ -51,20 +52,14 @@ export function ExpenseFilters({
   return (
     <div className="flex flex-col gap-3" role="search" aria-label="Filter expenses">
       <div className="grid grid-cols-2 gap-2 lg:flex lg:items-center lg:gap-3">
-        <div className="relative col-span-2 min-w-0 lg:flex-1">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-3.5 size-[18px] -translate-y-1/2 text-ink-secondary" />
-          <input
-            type="search"
-            aria-label="Search notes"
-            placeholder="Search notes"
-            autoComplete="off"
-            maxLength={100}
-            value={query}
-            onChange={(e) => onQuery(e.target.value)}
-            className="h-11 w-full rounded-input border border-border bg-surface pr-3 pl-10 text-sm text-ink transition-colors placeholder:text-ink-secondary/70 focus:border-plum focus:ring-[3px] focus:ring-plum/12 focus:outline-none"
-          />
-        </div>
+        <SearchBox
+          label="Search notes"
+          placeholder="Search notes"
+          value={query}
+          onChange={onQuery}
+        />
         <InlineSelect
+          tall
           label="Category:"
           value={filters.category ?? ""}
           onChange={(category) =>
@@ -76,6 +71,7 @@ export function ExpenseFilters({
           ]}
         />
         <InlineSelect
+          tall
           label="Event:"
           value={filters.eventId ?? ""}
           onChange={(eventId) => onChange({ eventId: eventId || undefined })}
@@ -85,6 +81,7 @@ export function ExpenseFilters({
           ]}
         />
         <InlineSelect
+          tall
           label="Mode:"
           value={filters.mode ?? ""}
           onChange={(mode) => onChange({ mode: (mode || undefined) as ExpenseFilterState["mode"] })}
@@ -94,6 +91,7 @@ export function ExpenseFilters({
           ]}
         />
         <InlineSelect
+          tall
           label="Paid by:"
           value={filters.paidBy ?? ""}
           onChange={(paidBy) => onChange({ paidBy: paidBy || undefined })}
@@ -128,31 +126,7 @@ export function ExpenseFilters({
       </div>
 
       {hasActiveFilters(filters) && (
-        <div className="flex flex-wrap items-center gap-2" aria-label="Active filters" role="group">
-          {chips.map((chip) => (
-            <span
-              key={chip.key}
-              className="inline-flex max-w-full items-center gap-1 rounded-full bg-lilac py-1 pr-1 pl-3 text-xs font-medium text-plum"
-            >
-              <span className="truncate">{chip.label}</span>
-              <button
-                type="button"
-                aria-label={`Remove filter ${chip.label}`}
-                onClick={() => onRemove(chip.key)}
-                className="flex size-6 items-center justify-center rounded-full hover:bg-plum/10"
-              >
-                <CloseOutlineIcon className="size-4" />
-              </button>
-            </span>
-          ))}
-          <button
-            type="button"
-            onClick={onClear}
-            className="flex min-h-11 items-center px-1 text-[13px] text-ink-secondary underline underline-offset-4 hover:text-ink"
-          >
-            Clear filters
-          </button>
-        </div>
+        <FilterChips chips={chips} onRemove={onRemove} onClear={onClear} />
       )}
     </div>
   );

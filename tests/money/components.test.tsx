@@ -419,7 +419,12 @@ describe("ExportButton", () => {
     const user = userEvent.setup();
     let finish!: (value: unknown) => void;
     fetchMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    render(<ExportButton path="/api/expenses/export?mode=cash" />);
+    render(
+      <ExportButton
+        path="/api/expenses/export?mode=cash"
+        fallbackName="make-my-marriage-expenses.xlsx"
+      />,
+    );
     await user.click(screen.getByRole("button", { name: "Export to Excel" }));
     const busy = screen.getByRole("button", { name: "Preparing…" });
     expect(busy).toBeDisabled();
@@ -441,7 +446,9 @@ describe("ExportButton", () => {
     fetchMock.mockResolvedValue(
       reply(400, { error: { code: "VALIDATION_FAILED", message: "Narrow the filters first." } }),
     );
-    render(<ExportButton path="/api/expenses/export" />);
+    render(
+      <ExportButton path="/api/expenses/export" fallbackName="make-my-marriage-expenses.xlsx" />,
+    );
     await user.click(screen.getByRole("button", { name: "Export to Excel" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Narrow the filters first.");
     expect(URL.createObjectURL).not.toHaveBeenCalled();
@@ -451,7 +458,9 @@ describe("ExportButton", () => {
   it("says so plainly when the server cannot be reached", async () => {
     const user = userEvent.setup();
     fetchMock.mockRejectedValue(new Error("offline"));
-    render(<ExportButton path="/api/expenses/export" />);
+    render(
+      <ExportButton path="/api/expenses/export" fallbackName="make-my-marriage-expenses.xlsx" />,
+    );
     await user.click(screen.getByRole("button", { name: "Export to Excel" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't reach the server");
   });

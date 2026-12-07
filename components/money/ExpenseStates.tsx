@@ -25,10 +25,10 @@ export function ExpensesEmpty({ onAdd }: { onAdd: () => void }) {
 }
 
 /** Filters leave nothing. Not the first-time empty state: expenses exist. */
-export function NoMatchingExpenses() {
+export function NoMatchingExpenses({ what = "expenses" }: { what?: string }) {
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
-      <h2 className="font-display text-2xl text-plum">No expenses match these filters</h2>
+      <h2 className="font-display text-2xl text-plum">No {what} match these filters</h2>
       <p className="text-sm text-ink-body">
         Try a different search, remove a filter, or use Clear filters above.
       </p>
@@ -37,11 +37,11 @@ export function NoMatchingExpenses() {
 }
 
 /** Grey bars where the rows will be, while a page loads. */
-export function ExpensesSkeleton() {
+export function ExpensesSkeleton({ what = "expenses" }: { what?: string }) {
   return (
     <div
       role="status"
-      aria-label="Loading expenses"
+      aria-label={`Loading ${what}`}
       className="animate-pulse divide-y divide-border"
     >
       {[0, 1, 2, 3, 4].map((i) => (
@@ -57,10 +57,18 @@ export function ExpensesSkeleton() {
 }
 
 /** The list could not be loaded. */
-export function ExpensesError({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function ExpensesError({
+  message,
+  onRetry,
+  what = "expenses",
+}: {
+  message: string;
+  onRetry: () => void;
+  what?: string;
+}) {
   return (
     <div role="alert" className="flex flex-col items-center gap-3 px-6 py-14 text-center">
-      <h2 className="font-display text-2xl text-plum">We couldn&apos;t load your expenses</h2>
+      <h2 className="font-display text-2xl text-plum">We couldn&apos;t load your {what}</h2>
       <p className="max-w-sm text-sm text-ink-body">{message}</p>
       <Button variant="outline" onClick={onRetry}>
         Try again

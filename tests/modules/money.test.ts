@@ -504,7 +504,7 @@ describe("gifts", () => {
   it("runs the return gift flow", async () => {
     const s = await setup();
     const one = await gift(s.userId, { giverName: "A", cashPaise: 100 });
-    await gift(s.userId, { giverName: "B", itemDescription: "Lamp" });
+    await gift(s.userId, { giverName: "B", itemDescription: "Lamp", returnGift: "Dry fruit box" });
     let res = await patchGift(s.userId, one.id, { returnGift: "Silk saree" });
     expect((await res.json()).gift).toMatchObject({
       returnGift: "Silk saree",
@@ -683,7 +683,7 @@ describe("permissions", () => {
     expect(await Gift.exists({ _id: g.id })).toBeTruthy();
 
     expect(await expenses(other)).toEqual({ items: [], totalPaise: 0, count: 0 });
-    expect(await gifts(other)).toEqual({ items: [], totalCashPaise: 0 });
+    expect(await gifts(other)).toEqual({ items: [], totalCashPaise: 0, count: 0 });
     expect(await read(payersRoute, "/api/expenses/payers", other)).toEqual({ items: [] });
     expect(await read(expenseSummaryRoute, "/api/expenses/summary", other)).toMatchObject({
       totalPaise: 0,
@@ -812,6 +812,81 @@ describe("deleting what money points at", () => {
   });
 });
 
+describe("gift return gifts, type and count", () => {
+  it("counts a return gift as pending only when one is written down", async () => {
+    const s = await setup();
+    await gift(s.userId, { giverName: "None", cashPaise: 100 });
+    const planned = await gift(s.userId, {
+      giverName: "Planned",
+      cashPaise: 200,
+      returnGift: "Box",
+    });
+    await gift(s.userId, {
+      giverName: "Given",
+      itemDescription: "Lamp",
+      returnGift: "Box",
+      returnGiftDone: true,
+    });
+    expect(await read(giftSummaryRoute, "/api/gifts/summary", s.userId)).toEqual({
+      totalCashPaise: 300,
+      giftCount: 3,
+      itemCount: 1,
+      returnGiftsDone: 1,
+      returnGiftsPending: 1,
+    });
+    expect((await gifts(s.userId, "?returnGiftDone=false")).items.map((g) => g.giverName)).toEqual([
+      "Planned",
+    ]);
+    expect((await gifts(s.userId, "?returnGiftDone=true")).items.map((g) => g.giverName)).toEqual([
+      "Given",
+    ]);
+    expect((await gifts(s.userId, "?returnGiftDone=false")).count).toBe(1);
+    // Marking it done, then taking the return gift away, takes "done" with it.
+    let res = await patchGift(s.userId, planned.id, { returnGiftDone: true });
+    expect((await res.json()).gift.returnGiftDone).toBe(true);
+    res = await patchGift(s.userId, planned.id, { returnGift: null });
+    const cleared = (await res.json()).gift;
+    expect(cleared.returnGiftDone).toBe(false);
+    expect(cleared).not.toHaveProperty("returnGift");
+  });
+
+  it("stores done as false when no return gift is given, and refuses marking one done", async () => {
+    const s = await setup();
+    const g = await gift(s.userId, { giverName: "A", cashPaise: 5, returnGiftDone: true });
+    expect(g.returnGiftDone).toBe(false);
+    const res = await patchGift(s.userId, g.id, { returnGiftDone: true });
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).fields).toHaveProperty("returnGift");
+    const both = await patchGift(s.userId, g.id, { returnGift: "Box", returnGiftDone: true });
+    expect((await both.json()).gift).toMatchObject({ returnGift: "Box", returnGiftDone: true });
+    // Taking it away and marking it done in one request cannot leave "done" behind.
+    const bad = await patchGift(s.userId, g.id, { returnGift: null, returnGiftDone: true });
+    expect(bad.status).toBe(400);
+  });
+
+  it("filters by type and counts the rows that match", async () => {
+    const s = await setup();
+    await gift(s.userId, { giverName: "Cash", cashPaise: 100 });
+    await gift(s.userId, { giverName: "Item", itemDescription: "Lamp" });
+    await gift(s.userId, { giverName: "Both", cashPaise: 50, itemDescription: "Vase" });
+    const names = async (q: string) =>
+      (await gifts(s.userId, q)).items.map((g) => g.giverName).sort();
+    expect(await names("?type=cash")).toEqual(["Both", "Cash"]);
+    expect(await names("?type=item")).toEqual(["Both", "Item"]);
+    const page = await gifts(s.userId, "?type=cash&limit=1");
+    expect(page.count).toBe(2);
+    expect(page.items).toHaveLength(1);
+    expect(page.totalCashPaise).toBe(150);
+    expect((await gifts(s.userId, "")).count).toBe(3);
+    const bad = await send(listGiftsRoute, "/api/gifts?type=gold", { userId: s.userId });
+    expect(bad.status).toBe(400);
+    const file = await sheetOf(
+      await send(exportGiftsRoute, "/api/gifts/export?type=item", { userId: s.userId }),
+    );
+    expect(file.rowCount).toBe(4);
+  });
+});
+
 describe("dashboard totals", () => {
   it("gives total spent and cash received, without changing the dashboard yet", async () => {
     const s = await setup();
@@ -925,7 +1000,12 @@ describe("Excel export", () => {
   it("writes gifts with a cash total and the day in India", async () => {
     const s = await setup();
     const g = await gift(s.userId, { giverName: "A", cashPaise: 150, returnGift: "Saree" });
-    await gift(s.userId, { giverName: "B", itemDescription: "Lamp", returnGiftDone: true });
+    await gift(s.userId, {
+      giverName: "B",
+      itemDescription: "Lamp",
+      returnGift: "Box",
+      returnGiftDone: true,
+    });
     // 20:00 UTC is already the next day in India.
     await Gift.collection.updateOne(
       { _id: new Types.ObjectId(g.id) },
@@ -948,7 +1028,7 @@ describe("Excel export", () => {
     ]);
     expect((sheet.getCell("A2").value as Date).toISOString()).toBe("2027-01-06T00:00:00.000Z");
     expect(rowValues(sheet, 2).slice(1, 7)).toEqual(["A", 1.5, null, null, "Saree", "No"]);
-    expect(rowValues(sheet, 3).slice(1, 7)).toEqual(["B", null, "Lamp", null, null, "Yes"]);
+    expect(rowValues(sheet, 3).slice(1, 7)).toEqual(["B", null, "Lamp", null, "Box", "Yes"]);
     expect(sheet.getCell("A4").value).toBe("Total");
     expect(sheet.getCell("C4").value).toBe(1.5);
   });
@@ -994,8 +1074,13 @@ describe("Excel export", () => {
     const s = await setup();
     await expense(s.userId, { amountPaise: 100, category: "travel" });
     await expense(s.userId, { amountPaise: 200, category: "venue" });
-    await gift(s.userId, { giverName: "A", cashPaise: 1, returnGiftDone: true });
-    await gift(s.userId, { giverName: "B", cashPaise: 2 });
+    await gift(s.userId, {
+      giverName: "A",
+      cashPaise: 1,
+      returnGift: "Box",
+      returnGiftDone: true,
+    });
+    await gift(s.userId, { giverName: "B", cashPaise: 2, returnGift: "Box" });
     const spent = await sheetOf(
       await send(exportExpensesRoute, "/api/expenses/export?category=travel&limit=1", {
         userId: s.userId,

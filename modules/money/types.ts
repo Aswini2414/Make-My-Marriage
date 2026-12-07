@@ -58,6 +58,8 @@ export type GiftList = {
   nextCursor?: string;
   /** The cash for the current filters, not only this page. */
   totalCashPaise: number;
+  /** How many gifts match the current filters, not only this page. */
+  count: number;
 };
 
 export type GiftSummary = {
@@ -65,7 +67,8 @@ export type GiftSummary = {
   giftCount: number;
   /** Gifts with an item described. */
   itemCount: number;
+  /** Gifts with a return gift written down and handed over. */
   returnGiftsDone: number;
-  /** Every gift whose return gift is not marked done. */
+  /** Gifts with a return gift written down and not yet handed over. */
   returnGiftsPending: number;
 };

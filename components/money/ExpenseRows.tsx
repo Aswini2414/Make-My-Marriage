@@ -74,7 +74,9 @@ export function ExpenseTable({ items, onEdit, onDelete }: Props) {
               <td className="px-4 py-3.5">
                 <span className={categoryChip}>{CATEGORY_LABELS[e.category]}</span>
               </td>
-              <td className="max-w-56 px-4 py-3.5 [overflow-wrap:anywhere] text-ink">{forLabel(e)}</td>
+              <td className="max-w-56 px-4 py-3.5 [overflow-wrap:anywhere] text-ink">
+                {forLabel(e)}
+              </td>
               {vendors && (
                 <td className="px-4 py-3.5 text-ink-body">{e.vendorId ? "Vendor" : "—"}</td>
               )}
