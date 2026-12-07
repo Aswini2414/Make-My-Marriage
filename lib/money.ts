@@ -1,12 +1,15 @@
 // Money is stored and sent as whole paise. ₹80,000 is 8000000.
 // These helpers are the only place rupees and paise are converted.
 
-const rupees = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+const rupeeFormat = (digits: number) =>
+  new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: digits,
+    maximumFractionDigits: 2,
+  });
+const wholeRupees = rupeeFormat(0);
+const withPaise = rupeeFormat(2);
 
 /** The largest single amount we accept: ₹100 crore. */
 export const MAX_AMOUNT_PAISE = 100_000_000_000;
@@ -14,9 +17,9 @@ export const MAX_AMOUNT_PAISE = 100_000_000_000;
 /** Paise as a number of rupees, for a spreadsheet cell. Never use it for adding up. */
 export const paiseToRupees = (paise: number): number => paise / 100;
 
-/** 8000000 → "₹80,000"; 1100100 → "₹11,001". Paise are shown only when not zero. */
+/** 8000000 → "₹80,000"; 4550 → "₹45.50". Paise are shown, always as two digits, only when not zero. */
 export function formatPaise(paise: number): string {
-  return rupees.format(paise / 100);
+  return (paise % 100 === 0 ? wholeRupees : withPaise).format(paise / 100);
 }
 
 /**

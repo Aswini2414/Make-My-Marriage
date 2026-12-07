@@ -98,12 +98,19 @@ export async function toExpenseItems(
 const itemOf = async (wid: Types.ObjectId, doc: ExpenseDoc) =>
   (await toExpenseItems(wid, [doc]))[0]!;
 
-export async function sumExpenses(match: Record<string, unknown>): Promise<number> {
-  const [row] = await Expense.aggregate<{ totalPaise: number }>([
+/** How many expenses match, and what they add up to. */
+export async function tallyExpenses(
+  match: Record<string, unknown>,
+): Promise<{ totalPaise: number; count: number }> {
+  const [row] = await Expense.aggregate<{ totalPaise: number; count: number }>([
     { $match: match },
-    { $group: { _id: null, totalPaise: { $sum: "$amountPaise" } } },
+    { $group: { _id: null, totalPaise: { $sum: "$amountPaise" }, count: { $sum: 1 } } },
   ]);
-  return row?.totalPaise ?? 0;
+  return { totalPaise: row?.totalPaise ?? 0, count: row?.count ?? 0 };
+}
+
+export async function sumExpenses(match: Record<string, unknown>): Promise<number> {
+  return (await tallyExpenses(match)).totalPaise;
 }
 
 /** A real "YYYY-MM-DD", the only kind of value an expense cursor can hold. */
@@ -127,8 +134,8 @@ export async function listExpenses(
     const after = { $or: [{ date: { $lt: value } }, { date: value, _id: { $lt: id } }] };
     pageMatch = { ...match, $and: [...((match.$and as unknown[]) ?? []), after] };
   }
-  const [totalPaise, found] = await Promise.all([
-    sumExpenses(match),
+  const [{ totalPaise, count }, found] = await Promise.all([
+    tallyExpenses(match),
     Expense.find(pageMatch)
       .sort({ date: -1, _id: -1 })
       .limit(query.limit + 1)
@@ -142,6 +149,7 @@ export async function listExpenses(
       ? { nextCursor: encodeCursor(last.date, last._id) }
       : {}),
     totalPaise,
+    count,
   };
 }
 
@@ -249,11 +257,15 @@ export async function expenseSummary(weddingId: string): Promise<ExpenseSummary>
       { $group: { _id: field, totalPaise: { $sum: "$amountPaise" } } },
       { $sort: { totalPaise: -1, _id: 1 } },
     ]);
-  const [categories, events, payers, known] = await Promise.all([
+  const [categories, events, payers, known, [tally]] = await Promise.all([
     group<ExpenseCategory>("$category"),
     group<Types.ObjectId | null>("$eventId"),
     group<string>("$paidBy"),
     Event.find({ weddingId: wid }).select("name").lean(),
+    Expense.aggregate<{ count: number; lastDate: string }>([
+      { $match: { weddingId: wid } },
+      { $group: { _id: null, count: { $sum: 1 }, lastDate: { $max: "$date" } } },
+    ]),
   ]);
   const names = new Map(known.map((e) => [String(e._id), e.name]));
 
@@ -265,6 +277,8 @@ export async function expenseSummary(weddingId: string): Promise<ExpenseSummary>
   }
   return {
     totalPaise: categories.reduce((sum, row) => sum + row.totalPaise, 0),
+    count: tally?.count ?? 0,
+    lastDate: tally?.lastDate ?? null,
     byCategory: categories.map((r) => ({ category: r._id, totalPaise: r.totalPaise })),
     byEvent: [...byEvent]
       .map(([eventId, totalPaise]) => ({

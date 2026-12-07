@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 6, 2026 (file storage moved from R2 to Backblaze B2) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5A, the Money backend (see `git log`)
+**Last updated:** Dec 7, 2026 (Phase 5, step 5B: the Money page, Expenses tab) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5A, the Money backend (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -14,15 +14,27 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
-| 5. Money: expenses and gifts | 🟡 In progress (5A backend) |
+| 5. Money: expenses and gifts | 🟡 In progress (5A backend, 5B Expenses page) |
 | 6. Vendors | ⬜ Not started |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 5, step **5B: the Money page, Expenses tab** (the API is ready). Gifts UI, receipt photos (file storage, step 5D) and the dashboard's total-spent card come after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
+**Next up:** Phase 5, step **5C: the Money page, Gifts tab** (the API is ready). Receipt photos (file storage, step 5D) and the dashboard's total-spent card come after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
 
 ## Done
+
+### Phase 5, step 5B: the Money page, Expenses tab
+
+- `/money` (Expenses) from the Stitch screen: four summary cards, "Where the money went" (top six by category, event and payer, bars relative to the largest), filters in the address bar (search, category, event, mode, paid by, From and To) with chips and "Clear filters", the log (table on desktop, cards on phones, 25 per page, "Showing 1–25 of N" and the total), Add and Edit panel, delete confirmation, Export to Excel, empty, loading and error states. `/money/gifts` says "Gifts arrive in the next update" (5C).
+- Shared browser-safe helpers in `modules/money/format.ts` (filters, bars, form checks, request body, labels) and `lib/download.ts`. Components in `components/money/`.
+- Two additive API fields, needed by the page: `count` and `lastDate` on `GET /api/expenses/summary`, and `count` (matching expenses) on `GET /api/expenses`. Tests and `docs/api-design.md` updated.
+- `formatPaise` now shows paise as two digits when there are any (`₹1,234.50`, was `₹1,234.5`).
+- Tests: jsdom and Testing Library added (pinned) for component tests in `tests/money/components.test.tsx`; the API is a fake `fetch`. `tests/global-setup.ts` waits up to 60 s for the in-memory database, which a busy machine needs.
+- `npm run db:seed` now creates a sample wedding (Radha and Krishna, 5 events, 30 expenses) in the `_dev` database; the login is printed. Safe to run twice.
+- Not matched to the design: From and To are two date fields (one range box in the design, no range picker exists); invalid inputs get the muted red border but not the design's pale red fill; the "For" column says "General" for an expense with no event; the receipt column is a dash until 5D; the vendor field is disabled until Phase 6; the cards and panel stay whole-wedding while filters are on (the summary API takes no filters), and the panel says so.
+
+- **Manual test and code review fixes (Dec 7):** a very long unbroken "Paid by" or event name no longer makes the page scroll sideways; amounts accept commas only as digit grouping (`1,2,3` and `5 0 0` are refused, `80,000` and `8,00,000` fine); one "Clear filters" button when nothing matches; a server message for a field the panel does not show now appears as a banner; "Expense added" clears when the filters change; a `?from=2027-02-30` link no longer crashes the page (only real days are kept); Back right after typing in search is no longer undone by the pending search; `?page=99` past the end now corrects the address bar; the seed converts with `rupeesToPaise`. Checked by hand in Chrome (1280, 1024, 820 and 390 wide), by API (other-wedding access, roles, bad input) and in the empty-wedding flow. Left as is: the search box is `h-11` as in the Stitch design (CLAUDE.md says `h-12`) and its placeholder says "Search notes" though it also matches description and paid by; the seed skips when a wedding with slug `radha-krishna` exists; the date picker's day buttons were not clicked by hand.
 
 ### File storage: Cloudflare R2 replaced by S3-compatible private storage (Backblaze B2)
 
@@ -407,6 +419,8 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 7, 2026 | Phase 5B, approved: `count` and `lastDate` added to the expense summary, and `count` to the expense list (additive), so the cards and "Showing 1–25 of N" are exact. Component tests use jsdom and Testing Library (pinned dev dependencies). `db:seed` creates sample Money data in the `_dev` database. |
+| Dec 7, 2026 | Phase 5B, my calls: the footer total says "Total of the rows matching these filters" (or "all expenses"), since `totalPaise` is the filtered total, not the page's; `formatPaise` shows two digits for paise; "General" for no event; no receipt or vendor code until 5D and Phase 6. |
 | Dec 6, 2026 | **Cloudflare R2 replaced by S3-compatible private storage (Backblaze B2).** Cloudflare R2 needed a credit card, so B2 was chosen; Vercel Blob was the fallback considered. The provider can be swapped by changing the `B2_*` variables, because the helper only speaks the S3 API. Design unchanged (private bucket, short-lived signed PUT and GET URLs, browser-side compression, per-wedding size cap, every key scoped by `weddingId`). |
 | Dec 6, 2026 | Storage variables keep the names already configured (`B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`), are validated only when the files area is used, and are never printed. New optional `STORAGE_KEY_PREFIX` (default `local` outside production, `prod` in production); keys are `<prefix>/weddings/<weddingId>/<area>/<id>.<ext>`, one bucket shared by local and production. Wedding deletion removes `<prefix>/weddings/<weddingId>/`. |
 | Dec 6, 2026 | Storage code and docs changed with this: `lib/r2.ts` renamed `lib/storage.ts` with a key guard; CSP origin; `.env.example`; CLAUDE.md; api-design, database-design, system-design, prd (R2 wording and key layout); deployment.md (B2 setup record, CORS, key rotation); comments in `modules/money/expenses.ts` and `modules/weddings/service.ts`. |

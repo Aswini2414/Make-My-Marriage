@@ -23,10 +23,16 @@ export type ExpenseList = {
   nextCursor?: string;
   /** The sum for the current filters, not only this page. */
   totalPaise: number;
+  /** How many expenses match the current filters, not only on this page. */
+  count: number;
 };
 
 export type ExpenseSummary = {
   totalPaise: number;
+  /** How many expenses there are. */
+  count: number;
+  /** The newest expense date (YYYY-MM-DD), or null when there are none. */
+  lastDate: string | null;
   byCategory: { category: ExpenseCategory; totalPaise: number }[];
   /** Expenses with no event are one line with `eventId: null`. */
   byEvent: { eventId: string | null; name: string; totalPaise: number }[];

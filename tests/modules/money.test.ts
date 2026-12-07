@@ -353,6 +353,8 @@ describe("expenses", () => {
         `?limit=2&q=father${cursor ? `&cursor=${cursor}` : ""}`,
       );
       expect(page.totalPaise).toBe(28);
+      // The count is for the filters, not for the page.
+      expect(page.count).toBe(7);
       seen.push(...page.items.map((e) => e.amountPaise));
       cursor = page.nextCursor;
     } while (cursor);
@@ -384,6 +386,8 @@ describe("expenses", () => {
     await expense(s.userId, { amountPaise: 50, category: "travel", paidBy: "A" });
     expect(await read(expenseSummaryRoute, "/api/expenses/summary", s.userId)).toEqual({
       totalPaise: 1350,
+      count: 4,
+      lastDate: "2027-01-20",
       byCategory: [
         { category: "venue", totalPaise: 1200 },
         { category: "travel", totalPaise: 150 },
@@ -400,15 +404,28 @@ describe("expenses", () => {
     });
   });
 
+  it("counts expenses and reports the newest date, for this wedding only", async () => {
+    const s = await setup();
+    await expense(s.userId, { date: "2027-01-05" });
+    await expense(s.userId, { date: "2027-03-09" });
+    await expense(s.userId, { date: "2027-02-01" });
+    expect(await read(expenseSummaryRoute, "/api/expenses/summary", s.userId)).toMatchObject({
+      count: 3,
+      lastDate: "2027-03-09",
+    });
+  });
+
   it("answers zeros for a wedding with nothing spent", async () => {
     const s = await setup();
     expect(await read(expenseSummaryRoute, "/api/expenses/summary", s.userId)).toEqual({
       totalPaise: 0,
+      count: 0,
+      lastDate: null,
       byCategory: [],
       byEvent: [],
       byPaidBy: [],
     });
-    expect(await expenses(s.userId)).toEqual({ items: [], totalPaise: 0 });
+    expect(await expenses(s.userId)).toEqual({ items: [], totalPaise: 0, count: 0 });
     expect(await read(giftSummaryRoute, "/api/gifts/summary", s.userId)).toEqual({
       totalCashPaise: 0,
       giftCount: 0,
@@ -665,11 +682,13 @@ describe("permissions", () => {
     expect((await Expense.findById(e.id).lean())!.note).toBeUndefined();
     expect(await Gift.exists({ _id: g.id })).toBeTruthy();
 
-    expect(await expenses(other)).toEqual({ items: [], totalPaise: 0 });
+    expect(await expenses(other)).toEqual({ items: [], totalPaise: 0, count: 0 });
     expect(await gifts(other)).toEqual({ items: [], totalCashPaise: 0 });
     expect(await read(payersRoute, "/api/expenses/payers", other)).toEqual({ items: [] });
     expect(await read(expenseSummaryRoute, "/api/expenses/summary", other)).toMatchObject({
       totalPaise: 0,
+      count: 0,
+      lastDate: null,
     });
     for (const [route, path] of lists.filter(([, p]) => p.endsWith("export"))) {
       const rows = await sheetOf(await send(route, path, { userId: other }));

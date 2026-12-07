@@ -6,7 +6,7 @@ describe("money", () => {
   it("formats paise as rupees in the Indian style", () => {
     expect(formatPaise(8_000_000)).toBe("₹80,000");
     expect(formatPaise(125_000_000)).toBe("₹12,50,000");
-    expect(formatPaise(4_550)).toBe("₹45.5");
+    expect(formatPaise(4_550)).toBe("₹45.50");
   });
 
   it("parses rupees to whole paise without float errors", () => {

@@ -18,7 +18,11 @@ export async function setup() {
     process.env.MONGODB_URI = external;
     return;
   }
-  replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
+  replSet = await MongoMemoryReplSet.create({
+    // A slow or busy machine can take longer than the 10 s default to open its files.
+    replSet: { count: 1 },
+    instanceOpts: [{ launchTimeout: 60_000 }],
+  });
   process.env.MONGODB_URI = replSet.getUri("mmm_test");
 }
 

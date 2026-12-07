@@ -749,7 +749,7 @@ All Money endpoints need **Member** access.
 | `q` | Search description, paid by and note |
 | `limit`, `cursor` | Pagination |
 
-Returns `{ "items": [ … ], "nextCursor": "…", "totalPaise": 125000000 }`. `totalPaise` is the sum for the current filters, not only this page. Newest `date` first; the cursor is opaque.
+Returns `{ "items": [ … ], "nextCursor": "…", "totalPaise": 125000000, "count": 64 }`. `totalPaise` is the sum and `count` the number of expenses for the current filters, not only this page. Newest `date` first; the cursor is opaque.
 
 ### POST /api/expenses
 
@@ -763,6 +763,8 @@ Takes the expense object without `id` and `createdBy`. `amountPaise`, `date`, `c
 ```json
 {
   "totalPaise": 125000000,
+  "count": 64,
+  "lastDate": "2026-12-02",
   "byCategory": [ { "category": "catering", "totalPaise": 60000000 } ],
   "byEvent":    [ { "eventId": "…", "name": "Reception", "totalPaise": 40000000 },
                   { "eventId": null, "name": "No event", "totalPaise": 5000000 } ],
@@ -770,7 +772,7 @@ Takes the expense object without `id` and `createdBy`. `amountPaise`, `date`, `c
 }
 ```
 
-Each list is sorted by total, largest first. Expenses with no event are one line, `{ "eventId": null, "name": "No event" }`. The summary always covers the whole wedding.
+Each list is sorted by total, largest first. Expenses with no event are one line, `{ "eventId": null, "name": "No event" }`. `count` is the number of expenses and `lastDate` the newest expense date (`null` when there are none). The summary always covers the whole wedding.
 
 ### GET /api/expenses/payers
 

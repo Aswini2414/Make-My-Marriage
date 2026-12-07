@@ -107,10 +107,12 @@ export function replyParams(
 // ---- paging with keyset cursors ----
 
 /** Fetches one page: the page after `cursor`, or the first page when there is none. */
-export type FetchPage = (cursor?: string) => Promise<GuestList | undefined>;
+export type FetchPage<L extends { nextCursor?: string } = GuestList> = (
+  cursor?: string,
+) => Promise<L | undefined>;
 
-export type PageResult = {
-  list: GuestList;
+export type PageResult<L extends { nextCursor?: string } = GuestList> = {
+  list: L;
   /** `cursors[n]` is what fetches page n + 1; `cursors[0]` is undefined (the first page). */
   cursors: (string | undefined)[];
   /** The page actually reached, which is lower than asked when the list is shorter. */
@@ -122,13 +124,13 @@ export type PageResult = {
  * keyset (the last guest's position), so a page number cannot be jumped to. Stops at the last
  * page when the list is shorter than asked. Returns undefined if a fetch fails.
  */
-export async function walkToPage(
-  fetchPage: FetchPage,
+export async function walkToPage<L extends { nextCursor?: string } = GuestList>(
+  fetchPage: FetchPage<L>,
   page: number,
-): Promise<PageResult | undefined> {
+): Promise<PageResult<L> | undefined> {
   const cursors: (string | undefined)[] = [undefined];
   let cursor: string | undefined;
-  let list: GuestList | undefined;
+  let list: L | undefined;
   let reached = 0;
   for (let at = 1; at <= page; at++) {
     if (at > 1 && !cursor) break;
