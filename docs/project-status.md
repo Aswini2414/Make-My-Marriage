@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 8, 2026 (Phase 5, step 5D server: file upload and download) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5C, the Gifts tab (see `git log`)
+**Last updated:** Dec 8, 2026 (Phase 5, step 5D: receipt photos and Total spent) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5D server, the files API (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -14,15 +14,29 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
-| 5. Money: expenses and gifts | 🟡 In progress (5A backend, 5B Expenses page, 5C Gifts page, 5D server files API) |
+| 5. Money: expenses and gifts | 🟡 Built (5A–5D); done once checked in the browser with a real photo |
 | 6. Vendors | ⬜ Not started |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 5, step **5D UI: receipt photos on the Expenses tab** (attach in the expense panel, view, remove; link an expense to a file id; add expenses' delete and the files `$inc` for the expense). The dashboard's total-spent card comes after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** check Phase 5 in the browser with real photos (the bucket has only been tried through `/dev/storage-test` and fakes for receipts), then Phase **6: Vendors**. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 5, step 5D: receipt photos and the dashboard's Total spent
+
+- An expense has at most one receipt, `expenses.receiptFileId` (replaces the unused `receiptKey` and `receiptSizeBytes`; unique partial index). Only a ready `receipt` file of the same wedding that no other expense holds can be attached; every other case is the same 400 on `receiptFileId`. Responses carry `hasReceipt`, `receiptFileId`, `receiptFileName`, `receiptUploadedAt`, never a key.
+- Replacing, removing or deleting the expense deletes the old object and record. If storage fails the expense change still succeeds and the file stays marked for the cleanup.
+- Files module: `files.attachedAt`; `DELETE /api/files/:id` refuses an attached file (409 `FILE_IN_USE`); the cleanup also removes receipts left unattached for 24 hours.
+- `lib/image-compress.ts` (reusable, Phase 8 will use it): upright from EXIF, long edge at most 1600 px, JPEG 0.8 then 0.65 and 0.5 while over 500 KB, metadata dropped.
+- Expenses page: the panel uploads straight to storage (`components/money/receipt/`), shows a saved receipt with View and Remove photo, and deletes an upload that is not saved. The paperclip opens a viewer with a fresh signed link each time. To replace a photo: Remove photo, then add the new one.
+- Excel export: a `Receipt` column, Yes or No. Dashboard: the Total spent card (total, last expense added, link to Money; "₹0" and "Nothing spent yet" when empty).
+- Tests: `tests/modules/receipts.test.ts`, `tests/money/receipt-components.test.tsx`, `tests/lib/image-compress.test.ts` (no network). Checked in Chrome at 1280 and 390 wide with fake storage: a 7.4 MB sideways photo went up upright at 1200×1600 and 260 KB.
+- Before production: `npm run db:indexes`.
+- **End-to-end test against the real bucket (Dec 8)**, with a throwaway wedding, found and fixed: (1) a removed receipt, and every file of a deleted wedding, stayed in the bucket as a hidden old version; `lib/storage.ts` now deletes all versions; (2) the dashboard showed the old total after the browser's Back button (`components/dashboard/RefreshAfterBack.tsx`); (3) the expense panel footer wrapped badly on narrow phones; (4) the CSP fallback storage host was invalid. Not tried: a real phone camera, HEIC from a real iPhone, and Safari.
+- Noted, unchanged: upload links are limited to 30 per member per hour, so someone entering a large pile of old receipts will be asked to wait.
+- **Code-review fixes:** a released receipt is marked for deletion in the same transaction as the expense update or delete, so a stopped function cannot strand it; Save waits when a replacement photo failed (it would have deleted the old one and attached nothing); the browser no longer deletes the record of an unfinished upload (storage could still write the object, with nothing left to find it), so those count against the cap until the 1-hour cleanup; a receipt id sent in capitals counts as unchanged.
 
 ### Phase 5, step 5D (server): file upload and download
 
@@ -435,7 +449,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-Receipt photos (5D) and Phases 6–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations and Members is still a placeholder heading, and so are the public pages (`/w`, `/i`, `/u`).
+Phases 6–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
 
 ## Decisions made during the build
 
@@ -443,6 +457,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 8, 2026 | Phase 5D, approved: the files module changed to close two gaps (an attached receipt could be deleted through the files API, and a confirmed upload never saved was never cleaned): `attachedAt`, `FILE_IN_USE`, one file per expense, 24-hour cleanup. The dashboard card shows the design's "Last added" line; its footer "All 14 expense categories updated" is filler and is not built. My calls: our own compression helper instead of `browser-image-compression`; Save waits while a photo is uploading (Remove photo saves without it); the empty card says ₹0 as asked (the design shows a dash). |
 | Dec 8, 2026 | Phase 5D server, approved: **your brief overrides the earlier api-design text for receipts**: images only (PDF dropped), a 5-minute upload link and a 10-minute view link (was 10 minutes and 1 hour), the response is `{ fileId, uploadUrl, headers, expiresInSeconds }` and an expense will point at a file id (not a `receiptKey`); the docs were updated first. A `files` collection was added (docs said "never in MongoDB" about the bytes). Per-wedding cap 2 GiB, overridable with `STORAGE_WEDDING_CAP_BYTES`. `purpose` `cover` is not built. My calls: `HEAD` 404 counts as a missing object only for `NotFound`/`NoSuchKey`, so a missing bucket is an error; the wedding delete removes objects before the records so a storage failure leaves everything intact; a delete first marks the file (`deleteFailedAt`), which stops a confirm or download and lets the cleanup finish the job; the counter is lowered only by the record actually removed. After the 7-finding review: a missing object on confirm leaves the pending record (a late PUT can still land), the cap is re-checked after the record is created, and the wedding delete always clears the folder when storage is configured. |
 | Dec 7, 2026 | Phase 5C, approved: a return gift is pending or done only when one is written down (was: every gift not marked done), so the cards, the Pending filter and the table agree; `type` filter and `count` added to the gifts list. My calls: the Expenses/Gifts toggle is white with a lilac selected tab on both tabs; Money search boxes are 48px; the list engine is shared (`useFilteredList`) instead of copied; "Mark return gift as given" saves the whole form; a gift with both cash and an item opens as Cash and keeps its item until Item is chosen. |
 | Dec 7, 2026 | Phase 5B, approved: `count` and `lastDate` added to the expense summary, and `count` to the expense list (additive), so the cards and "Showing 1–25 of N" are exact. Component tests use jsdom and Testing Library (pinned dev dependencies). `db:seed` creates sample Money data in the `_dev` database. |

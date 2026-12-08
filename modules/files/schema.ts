@@ -15,6 +15,8 @@ export const ALLOWED_TYPES: Record<Purpose, readonly string[]> = {
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_FILE_NAME = 120;
 export const PENDING_MAX_AGE_MS = 60 * 60 * 1000;
+/** A confirmed receipt no expense has taken after this long is removed by the cleanup. */
+export const UNATTACHED_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * A name for display only: no control characters, no folder parts, trimmed, at most 120

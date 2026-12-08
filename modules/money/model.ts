@@ -37,15 +37,18 @@ const expenseSchema = new Schema(
     paidBy: { type: String, required: true, trim: true, minlength: 1, maxlength: MAX_PAID_BY },
     mode: { type: String, required: true, enum: PAYMENT_MODES },
     note: { type: String, trim: true, maxlength: MAX_NOTE },
-    // Reserved for receipts (5D). Nothing writes or returns them yet.
-    receiptKey: { type: String },
-    receiptSizeBytes: { type: Number },
+    // The one receipt photo: a ready file this wedding uploaded (modules/files).
+    receiptFileId: { type: Schema.Types.ObjectId, ref: "FileRecord" },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
   },
   { timestamps: true, collection: "expenses" },
 );
 expenseSchema.index({ weddingId: 1, date: -1 });
 expenseSchema.index({ weddingId: 1, vendorId: 1 });
+expenseSchema.index(
+  { receiptFileId: 1 },
+  { unique: true, partialFilterExpression: { receiptFileId: { $exists: true } } },
+);
 
 const giftSchema = new Schema(
   {

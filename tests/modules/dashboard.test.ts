@@ -79,7 +79,7 @@ describe("GET /api/dashboard", () => {
       overall: { invited: 0, attending: 0, declined: 0, notReplied: 0 },
       byEvent: [],
     });
-    expect(d.money).toBeNull();
+    expect(d.money).toEqual({ totalSpentPaise: 0, lastExpense: null });
     expect(d.tasks).toEqual({
       total: 0,
       done: 0,

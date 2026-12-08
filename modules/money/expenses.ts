@@ -5,6 +5,8 @@ import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
 import { User } from "@/modules/auth/model";
 import { Event } from "@/modules/events/model";
+import { FileRecord } from "@/modules/files/model";
+import { attachReceipt, deleteReceiptFile, releaseReceipt } from "@/modules/files/service";
 import { decodeCursor, encodeCursor, eventNames, linkEvent, searchIn, touchWedding } from "./links";
 import { Expense, type ExpenseAttrs } from "./model";
 import {
@@ -14,6 +16,7 @@ import {
   type ExpenseCategory,
   type ExpenseFilters,
   type ListExpensesQuery,
+  RECEIPT_MESSAGE,
   type UpdateExpenseInput,
 } from "./schema";
 import type { ExpenseItem, ExpenseList, ExpenseSummary } from "./types";
@@ -43,6 +46,17 @@ function refuseVendor(vendorId: string | null | undefined) {
   throw new ApiError("VALIDATION_FAILED", undefined, { fields: { vendorId: message } });
 }
 
+/** Gives the file to an expense, or refuses with the same answer whatever is wrong with it. */
+async function takeReceipt(wid: Types.ObjectId, fileId: string, session: ClientSession) {
+  const id = toObjectId(fileId);
+  if (!(await attachReceipt(wid, id, session))) {
+    throw new ApiError("VALIDATION_FAILED", RECEIPT_MESSAGE, {
+      fields: { receiptFileId: RECEIPT_MESSAGE },
+    });
+  }
+  return id;
+}
+
 /** The database condition for the list's filters. IDs are real ObjectIds, for aggregate too. */
 export function expenseMatch(wid: Types.ObjectId, f: ExpenseFilters): Record<string, unknown> {
   if (f.category) assertCategory(f.category);
@@ -63,7 +77,7 @@ export async function toExpenseItems(
   wid: Types.ObjectId,
   docs: ExpenseDoc[],
 ): Promise<ExpenseItem[]> {
-  const [users, events] = await Promise.all([
+  const [users, events, files] = await Promise.all([
     User.find({ _id: { $in: [...new Set(docs.map((d) => String(d.createdBy)))] } })
       .select("name")
       .lean(),
@@ -71,10 +85,19 @@ export async function toExpenseItems(
       wid,
       docs.map((d) => d.eventId),
     ),
+    // This wedding's records only, and never the object key.
+    FileRecord.find({
+      weddingId: wid,
+      _id: { $in: docs.flatMap((d) => (d.receiptFileId ? [d.receiptFileId] : [])) },
+    })
+      .select("originalName confirmedAt")
+      .lean(),
   ]);
+  const receipts = new Map(files.map((f) => [String(f._id), f]));
   const names = new Map(users.map((u) => [String(u._id), u.name]));
   return docs.map((d) => {
     const eventName = d.eventId ? events.get(String(d.eventId)) : undefined;
+    const receipt = d.receiptFileId ? receipts.get(String(d.receiptFileId)) : undefined;
     return {
       id: String(d._id),
       amountPaise: d.amountPaise,
@@ -87,6 +110,16 @@ export async function toExpenseItems(
       paidBy: d.paidBy,
       mode: d.mode as ExpenseItem["mode"],
       ...(d.note ? { note: d.note } : {}),
+      hasReceipt: !!receipt,
+      ...(receipt
+        ? {
+            receiptFileId: String(receipt._id),
+            ...(receipt.originalName ? { receiptFileName: receipt.originalName } : {}),
+            ...(receipt.confirmedAt
+              ? { receiptUploadedAt: receipt.confirmedAt.toISOString() }
+              : {}),
+          }
+        : {}),
       createdBy: {
         id: String(d.createdBy),
         name: names.get(String(d.createdBy)) ?? "Unknown",
@@ -188,6 +221,9 @@ export async function createExpense(
           ...(input.description ? { description: input.description } : {}),
           ...(input.note ? { note: input.note } : {}),
           ...(input.eventId ? { eventId: await linkEvent(wid, input.eventId, session) } : {}),
+          ...(input.receiptFileId
+            ? { receiptFileId: await takeReceipt(wid, input.receiptFileId, session) }
+            : {}),
           createdBy: toObjectId(userId),
         },
       ],
@@ -207,6 +243,8 @@ export async function updateExpense(
   const wid = toObjectId(weddingId);
   // A missing expense answers 404 before anything else is checked.
   const expenseId = (await findExpense(wid, id))._id;
+  // The receipt this change lets go of, set inside the save and deleted after it has committed.
+  let released: Types.ObjectId | undefined;
   if (input.category !== undefined) assertCategory(input.category);
   refuseVendor(input.vendorId);
 
@@ -219,6 +257,24 @@ export async function updateExpense(
       else if (value !== undefined) set[key] = value;
     }
     if (input.eventId && session) set.eventId = await linkEvent(wid, input.eventId, session);
+    released = undefined;
+    if (input.receiptFileId !== undefined && session) {
+      const current = await Expense.findOne({ _id: expenseId, weddingId: wid })
+        .select("receiptFileId")
+        .session(session)
+        .lean();
+      if (!current) throw new ApiError("NOT_FOUND");
+      // Stored ids read back in lower case; the one sent may not be.
+      if (String(current.receiptFileId ?? "") === (input.receiptFileId?.toLowerCase() ?? "")) {
+        delete set.receiptFileId; // the same photo again changes nothing
+      } else {
+        if (input.receiptFileId) {
+          set.receiptFileId = await takeReceipt(wid, input.receiptFileId, session);
+        }
+        released = current.receiptFileId ?? undefined;
+        if (released) await releaseReceipt(wid, released, session);
+      }
+    }
     const updated = await Expense.findOneAndUpdate(
       { _id: expenseId, weddingId: wid },
       {
@@ -231,18 +287,26 @@ export async function updateExpense(
     if (!updated) throw new ApiError("NOT_FOUND");
     return updated;
   };
-  return itemOf(wid, input.eventId ? await inTransaction(save) : await save());
+  const needsTransaction = !!input.eventId || input.receiptFileId !== undefined;
+  const updated = needsTransaction ? await inTransaction(save) : await save();
+  if (released) await deleteReceiptFile(wid, released);
+  return itemOf(wid, updated);
 }
 
 export async function deleteExpense(weddingId: string, id: string): Promise<void> {
   await connectDb();
-  const deleted = await Expense.findOneAndDelete({
-    _id: toObjectId(id),
-    weddingId: toObjectId(weddingId),
+  const wid = toObjectId(weddingId);
+  const released = await inTransaction(async (session) => {
+    const deleted = await Expense.findOneAndDelete(
+      { _id: toObjectId(id), weddingId: wid },
+      { session },
+    );
+    if (!deleted) throw new ApiError("NOT_FOUND");
+    const fileId = deleted.receiptFileId ?? undefined;
+    if (fileId) await releaseReceipt(wid, fileId, session);
+    return fileId;
   });
-  if (!deleted) throw new ApiError("NOT_FOUND");
-  // 5D: an expense with a receipt must also delete the file from storage and lower
-  // weddings.storageUsedBytes.
+  if (released) await deleteReceiptFile(wid, released);
 }
 
 type Group<T> = { _id: T; totalPaise: number };

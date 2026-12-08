@@ -1,5 +1,5 @@
 import "server-only";
-import { Types } from "mongoose";
+import { type ClientSession, Types } from "mongoose";
 import { connectDb, inTransaction } from "@/lib/db";
 import { storageCapBytes } from "@/lib/env";
 import { ApiError } from "@/lib/errors";
@@ -185,20 +185,82 @@ export async function getDownloadUrl(weddingId: string, id: string) {
 }
 
 /**
- * Claims a file for deletion: from now on it can't be confirmed or downloaded, and the cleanup
- * will retry the delete if this one doesn't finish. Returns the file as it was at that moment,
- * or null if it is already gone. Claiming first closes the race with a confirm.
+ * Claims a file for deletion: from now on it can't be confirmed, attached or downloaded, and the
+ * cleanup will retry the delete if this one doesn't finish. Claiming first closes the race with a
+ * confirm or an attach. `filter` narrows which file may be claimed. Returns the file as it was
+ * at that moment, or null if there is no such file.
  */
 export async function claimForDelete(
   weddingId: Types.ObjectId,
   id: Types.ObjectId,
+  filter: Record<string, unknown> = {},
 ): Promise<FileDoc | null> {
   const file = await FileRecord.findOneAndUpdate(
-    { _id: id, weddingId },
+    { ...filter, _id: id, weddingId },
     [{ $set: { deleteFailedAt: { $ifNull: ["$deleteFailedAt", "$$NOW"] } } }],
     { returnDocument: "after", updatePipeline: true },
   ).lean();
   return file as FileDoc | null;
+}
+
+/**
+ * Gives a ready receipt to an expense, inside the expense's transaction. Returns false when the
+ * file can't be used: missing, another wedding's, unfinished, being deleted, or already taken.
+ * Two requests for one file conflict on this write, so only one of them can win.
+ */
+export async function attachReceipt(
+  weddingId: Types.ObjectId,
+  fileId: Types.ObjectId,
+  session: ClientSession,
+): Promise<boolean> {
+  const file = await FileRecord.findOneAndUpdate(
+    {
+      _id: fileId,
+      weddingId,
+      purpose: "receipt",
+      status: "ready",
+      deleteFailedAt: { $exists: false },
+      attachedAt: { $exists: false },
+    },
+    { attachedAt: new Date() },
+    { session },
+  ).lean();
+  return !!file;
+}
+
+/**
+ * Marks the receipt an expense is letting go of, inside the expense's transaction, so the two
+ * commit together. Even if nothing runs after that, the cleanup sees the mark and removes the file.
+ */
+export async function releaseReceipt(
+  weddingId: Types.ObjectId,
+  fileId: Types.ObjectId,
+  session: ClientSession,
+): Promise<void> {
+  await FileRecord.updateOne(
+    { _id: fileId, weddingId, deleteFailedAt: { $exists: false } },
+    { deleteFailedAt: new Date() },
+    { session },
+  );
+}
+
+/**
+ * Removes the receipt an expense has just let go of. Never throws, so the expense change stands
+ * even when storage fails: the file is left marked, and the cleanup finishes it.
+ */
+export async function deleteReceiptFile(
+  weddingId: Types.ObjectId,
+  fileId: Types.ObjectId,
+): Promise<void> {
+  try {
+    const file = await claimForDelete(weddingId, fileId);
+    if (!file) return;
+    await deleteObject(file.objectKey);
+    await removeRecord(file);
+  } catch {
+    // Ids only: never a key or a setting.
+    console.error(`[files] receipt ${fileId} of wedding ${weddingId} left for the cleanup`);
+  }
 }
 
 /**
@@ -230,8 +292,13 @@ export async function removeRecord(file: FileDoc): Promise<void> {
 
 export async function deleteFile(weddingId: string, id: string): Promise<void> {
   await connectDb();
-  const file = await claimForDelete(toObjectId(weddingId), toObjectId(id));
-  if (!file) throw new ApiError("NOT_FOUND");
+  const wid = toObjectId(weddingId);
+  const fileId = toObjectId(id);
+  const file = await claimForDelete(wid, fileId, { attachedAt: { $exists: false } });
+  if (!file) {
+    const held = await FileRecord.exists({ _id: fileId, weddingId: wid });
+    throw new ApiError(held ? "FILE_IN_USE" : "NOT_FOUND");
+  }
   // If storage fails, the claim stays on the record, and a retry or the cleanup finishes it.
   await deleteObject(file.objectKey);
   await removeRecord(file);

@@ -1,32 +1,43 @@
 import "server-only";
-import type { Types } from "mongoose";
 import { connectDb } from "@/lib/db";
 import { deleteObject } from "@/lib/storage";
-import { FileRecord, type FileAttrs } from "./model";
-import { removeRecord } from "./service";
-import { PENDING_MAX_AGE_MS } from "./schema";
+import { FileRecord } from "./model";
+import { claimForDelete, removeRecord } from "./service";
+import { PENDING_MAX_AGE_MS, UNATTACHED_MAX_AGE_MS } from "./schema";
 
 /**
- * Deletes abandoned uploads: pending files older than 1 hour, and any file whose delete
- * started but didn't finish. The object goes first and the record only after that worked, so a failure
- * is retried next time. Safe to run often. Returns what happened, never any key.
+ * Deletes abandoned uploads: pending files older than 1 hour, confirmed receipts that no expense
+ * took within 24 hours, and any file whose delete started but didn't finish. Each file is claimed
+ * first, so one confirmed or attached a moment earlier is left alone. The object goes first and
+ * the record only after that worked, so a failure is retried next time. Safe to run often.
+ * Returns what happened, never any key.
  */
 export async function cleanupStaleFiles(now = new Date()) {
   await connectDb();
-  const cutoff = new Date(now.getTime() - PENDING_MAX_AGE_MS);
+  const pending = {
+    status: "pending" as const,
+    createdAt: { $lt: new Date(now.getTime() - PENDING_MAX_AGE_MS) },
+  };
+  const unattached = {
+    status: "ready" as const,
+    purpose: "receipt" as const,
+    attachedAt: { $exists: false },
+    confirmedAt: { $lt: new Date(now.getTime() - UNATTACHED_MAX_AGE_MS) },
+  };
   const stale = await FileRecord.find({
-    $or: [{ status: "pending", createdAt: { $lt: cutoff } }, { deleteFailedAt: { $exists: true } }],
+    $or: [pending, unattached, { deleteFailedAt: { $exists: true } }],
   }).lean();
   let removed = 0;
   let failed = 0;
   for (const candidate of stale) {
     try {
-      // Claim it first. A pending file that was confirmed a moment ago is no longer pending,
-      // so it is skipped instead of being deleted from under its owner.
-      const file =
-        candidate.status === "pending" && !candidate.deleteFailedAt
-          ? await claimPending(candidate._id, candidate.weddingId, cutoff)
-          : candidate;
+      const file = candidate.deleteFailedAt
+        ? candidate
+        : await claimForDelete(
+            candidate.weddingId,
+            candidate._id,
+            candidate.status === "pending" ? pending : unattached,
+          );
       if (!file) continue;
       await deleteObject(file.objectKey);
       await removeRecord(file);
@@ -36,13 +47,4 @@ export async function cleanupStaleFiles(now = new Date()) {
     }
   }
   return { removed, failed };
-}
-
-async function claimPending(id: Types.ObjectId, weddingId: Types.ObjectId, cutoff: Date) {
-  const file = await FileRecord.findOneAndUpdate(
-    { _id: id, weddingId, status: "pending", createdAt: { $lt: cutoff } },
-    { deleteFailedAt: new Date() },
-    { returnDocument: "after" },
-  ).lean();
-  return file as (FileAttrs & { _id: Types.ObjectId }) | null;
 }

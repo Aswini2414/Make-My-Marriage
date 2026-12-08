@@ -63,6 +63,7 @@ const expense = (extra: Partial<ExpenseItem> = {}): ExpenseItem => ({
   paidBy: "Radha's father",
   mode: "bank_transfer",
   note: "Mandap decoration",
+  hasReceipt: false,
   createdBy: { id: "b".repeat(24), name: "Leela" },
   ...extra,
 });
@@ -186,7 +187,7 @@ describe("ExpenseTable and ExpenseCards", () => {
   const noop = () => {};
 
   it("labels every column header and hides Vendor when no row has one", () => {
-    render(<ExpenseTable items={[expense()]} onEdit={noop} onDelete={noop} />);
+    render(<ExpenseTable items={[expense()]} onEdit={noop} onDelete={noop} onViewReceipt={noop} />);
     const headers = screen.getAllByRole("columnheader", { hidden: true });
     expect(headers.every((h) => h.getAttribute("scope") === "col")).toBe(true);
     expect(screen.queryByRole("columnheader", { name: "Vendor", hidden: true })).toBeNull();
@@ -199,6 +200,7 @@ describe("ExpenseTable and ExpenseCards", () => {
         items={[expense(), expense({ vendorId: "v" })]}
         onEdit={noop}
         onDelete={noop}
+        onViewReceipt={noop}
       />,
     );
     expect(screen.getByRole("columnheader", { name: "Vendor", hidden: true })).toBeInTheDocument();
@@ -210,6 +212,7 @@ describe("ExpenseTable and ExpenseCards", () => {
         items={[expense(), expense({ id: "c".repeat(24), eventName: "Haldi" })]}
         onEdit={noop}
         onDelete={noop}
+        onViewReceipt={noop}
       />,
     );
     expect(screen.getByText(/General/)).toBeInTheDocument();
@@ -219,7 +222,9 @@ describe("ExpenseTable and ExpenseCards", () => {
   it("names a row's menu by what it is, and opens Edit", async () => {
     const user = userEvent.setup();
     const onEdit = vi.fn();
-    render(<ExpenseCards items={[expense()]} onEdit={onEdit} onDelete={noop} />);
+    render(
+      <ExpenseCards items={[expense()]} onEdit={onEdit} onDelete={noop} onViewReceipt={noop} />,
+    );
     await user.click(screen.getByRole("button", { name: "More actions for Decoration ₹1,20,000" }));
     await user.click(screen.getByRole("menuitem", { name: "Edit" }));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "a".repeat(24) }));
@@ -340,12 +345,12 @@ describe("ExpenseDrawer", () => {
     expect(screen.getByLabelText("Amount")).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("shows the vendor and receipt areas disabled, with no upload control", () => {
+  it("shows the vendor area disabled, and a photo picker for the receipt", () => {
     render(<ExpenseDrawer {...base} />);
     expect(screen.getByLabelText(/Vendor/)).toBeDisabled();
     expect(screen.getByText("Add vendors on the Vendors page")).toBeInTheDocument();
-    expect(screen.getByText("Receipts arrive in the next update")).toBeInTheDocument();
-    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.getByText("Add a photo of the receipt")).toBeInTheDocument();
+    expect(document.querySelector('input[type="file"]')).toHaveAttribute("accept", "image/*");
   });
 
   it("offers Delete only when editing", async () => {

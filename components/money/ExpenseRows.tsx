@@ -1,5 +1,6 @@
 "use client";
 
+import { AttachFileIcon } from "@/components/icons";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { formatPaise } from "@/lib/money";
 import { dateLabel, forLabel, hasAnyVendor } from "@/modules/money/format";
@@ -10,6 +11,7 @@ type Props = {
   items: ExpenseItem[];
   onEdit: (item: ExpenseItem) => void;
   onDelete: (item: ExpenseItem) => void;
+  onViewReceipt: (item: ExpenseItem) => void;
 };
 
 const chip = "inline-block rounded-full px-2.5 py-0.5 text-xs font-medium";
@@ -20,11 +22,23 @@ const modeChip =
 /** What a screen reader says for a row's menu: the category and the amount, not "expense 3". */
 const rowName = (e: ExpenseItem) => `${CATEGORY_LABELS[e.category]} ${formatPaise(e.amountPaise)}`;
 
-// Receipts arrive in step 5D: until then no expense has one, so the column shows a dash.
-const Receipt = () => <span aria-label="No receipt">—</span>;
+/** The paperclip that opens the photo, or a dash for an expense without one. */
+function Receipt({ item, onView }: { item: ExpenseItem; onView: (item: ExpenseItem) => void }) {
+  if (!item.hasReceipt) return <span aria-label="No receipt">—</span>;
+  return (
+    <button
+      type="button"
+      onClick={() => onView(item)}
+      aria-label={`View receipt for ${rowName(item)}`}
+      className="tap-area inline-flex size-9 items-center justify-center rounded-full text-ink-secondary transition-colors hover:text-plum"
+    >
+      <AttachFileIcon className="size-[18px]" />
+    </button>
+  );
+}
 
 /** The expense log as a table, from the lg breakpoint up. */
-export function ExpenseTable({ items, onEdit, onDelete }: Props) {
+export function ExpenseTable({ items, onEdit, onDelete, onViewReceipt }: Props) {
   const vendors = hasAnyVendor(items);
   const head =
     "px-4 py-3.5 text-left text-[11px] font-medium tracking-[0.12em] text-ink-secondary uppercase";
@@ -90,7 +104,7 @@ export function ExpenseTable({ items, onEdit, onDelete }: Props) {
                 {formatPaise(e.amountPaise)}
               </td>
               <td className="px-3 py-3.5 text-center text-ink-secondary">
-                <Receipt />
+                <Receipt item={e} onView={onViewReceipt} />
               </td>
               <td className="px-3 py-1 text-right">
                 <div className="flex justify-end">
@@ -111,7 +125,7 @@ export function ExpenseTable({ items, onEdit, onDelete }: Props) {
 }
 
 /** The same rows as stacked cards, below the lg breakpoint. */
-export function ExpenseCards({ items, onEdit, onDelete }: Props) {
+export function ExpenseCards({ items, onEdit, onDelete, onViewReceipt }: Props) {
   return (
     <ul className="divide-y divide-border lg:hidden">
       {items.map((e) => (
@@ -130,6 +144,7 @@ export function ExpenseCards({ items, onEdit, onDelete }: Props) {
               Paid by {e.paidBy} <span className={`${modeChip} ml-1`}>{MODE_LABELS[e.mode]}</span>
             </p>
           </div>
+          {e.hasReceipt && <Receipt item={e} onView={onViewReceipt} />}
           <RowMenu
             name={rowName(e)}
             focusKey={e.id}

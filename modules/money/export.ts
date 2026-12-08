@@ -96,6 +96,7 @@ export async function exportExpenses(weddingId: string, filters: ExpenseFilters)
       { header: "Payment mode", width: 16 },
       { header: "Note", width: 40 },
       { header: "Recorded by", width: 22 },
+      { header: "Receipt", width: 10 },
     ],
     items.map((e) => [
       day(e.date),
@@ -107,6 +108,7 @@ export async function exportExpenses(weddingId: string, filters: ExpenseFilters)
       MODE_LABELS[e.mode],
       text(e.note),
       text(e.createdBy.name),
+      e.hasReceipt ? "Yes" : "No",
     ]),
     items.reduce((sum, e) => sum + e.amountPaise, 0),
   );

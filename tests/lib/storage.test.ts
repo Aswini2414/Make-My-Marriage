@@ -85,6 +85,55 @@ describe("signed URLs (made locally, no network)", () => {
   });
 });
 
+/** Answers each storage call in turn, and records what was asked. No network. */
+function sends(...answers: object[]) {
+  const send = vi.spyOn(S3Client.prototype, "send") as unknown as ReturnType<typeof vi.fn>;
+  for (const answer of answers) send.mockResolvedValueOnce(answer);
+  return () => send.mock.calls.map(([command]) => (command as { input: unknown }).input);
+}
+
+describe("deleting removes every stored version, not just the latest", () => {
+  const version = (Key: string, VersionId: string) => ({ Key, VersionId });
+
+  it("one object: old versions and hide markers too, and nothing with a longer name", async () => {
+    const asked = sends(
+      {
+        Versions: [version(PREFIX_KEY, "v1"), version(`${PREFIX_KEY}x`, "other")],
+        DeleteMarkers: [version(PREFIX_KEY, "m1")],
+      },
+      {},
+    );
+    await deleteObject(PREFIX_KEY);
+    expect(asked()[1]).toMatchObject({
+      Delete: { Objects: [version(PREFIX_KEY, "v1"), version(PREFIX_KEY, "m1")] },
+    });
+  });
+
+  it("an object that is already gone needs no delete", async () => {
+    const asked = sends({});
+    await deleteObject(PREFIX_KEY);
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("a folder: follows every page and counts the objects", async () => {
+    const folder = "local/weddings/w1/";
+    const asked = sends(
+      {
+        Versions: [version(PREFIX_KEY, "v1"), version(PREFIX_KEY, "v2")],
+        IsTruncated: true,
+        NextKeyMarker: PREFIX_KEY,
+        NextVersionIdMarker: "v2",
+      },
+      {},
+      { DeleteMarkers: [version(`${folder}receipts/f2.jpg`, "m2")] },
+      {},
+    );
+    expect(await deletePrefix(folder)).toBe(2);
+    expect(asked()[2]).toMatchObject({ KeyMarker: PREFIX_KEY, VersionIdMarker: "v2" });
+    expect(asked()).toHaveLength(4);
+  });
+});
+
 describe("headObject", () => {
   it("returns size and type, or null when the object is not there", async () => {
     const send = vi.spyOn(S3Client.prototype, "send") as unknown as ReturnType<typeof vi.fn>;
@@ -125,9 +174,10 @@ describe("failures become one safe error", () => {
   });
 
   it("a delete that reports a per-object failure counts as a failure", async () => {
-    vi.spyOn(S3Client.prototype, "send").mockResolvedValue({
-      Errors: [{ Code: "AccessDenied", Key: PREFIX_KEY }],
-    } as never);
+    sends(
+      { Versions: [{ Key: PREFIX_KEY, VersionId: "v1" }] },
+      { Errors: [{ Code: "AccessDenied", Key: PREFIX_KEY }] },
+    );
     vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(deleteObject(PREFIX_KEY)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
   });

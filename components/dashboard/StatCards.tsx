@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { formatDateWithDay } from "@/lib/dates";
+import { formatDateWithDay, formatDayMonth } from "@/lib/dates";
+import { formatPaise } from "@/lib/money";
 import { taskProgress } from "@/modules/dashboard/format";
 import type { Dashboard } from "@/modules/dashboard/types";
 
@@ -103,6 +104,42 @@ function RsvpCard({ overall }: { overall: Dashboard["rsvp"]["overall"] }) {
   );
 }
 
+/** Total spent, from the expense log. The whole card opens Money. */
+function MoneyCard({ money }: { money: Dashboard["money"] }) {
+  const { totalSpentPaise, lastExpense } = money;
+  return (
+    <div className={`${card} relative`}>
+      <div className="min-w-0">
+        <div className="flex items-center justify-between">
+          <span className={`${cardLabel} text-ink-secondary`}>Total spent</span>
+          <Link
+            href="/money"
+            className="text-[11px] font-medium text-plum after:absolute after:inset-0 after:rounded-card hover:underline"
+          >
+            Open Money
+          </Link>
+        </div>
+        <div className="mt-2">
+          <span className="font-display text-3xl leading-none tracking-tight [overflow-wrap:anywhere] text-ink lg:text-[36px]">
+            {formatPaise(totalSpentPaise)}
+          </span>
+        </div>
+        {lastExpense && (
+          <p className="mt-2.5 line-clamp-2 text-[11px] leading-relaxed [overflow-wrap:anywhere] text-ink-secondary">
+            Last added: {lastExpense.description} · {formatPaise(lastExpense.amountPaise)} ·{" "}
+            {formatDayMonth(lastExpense.date)}
+          </p>
+        )}
+      </div>
+      {!lastExpense && (
+        <p className="mt-6 border-t border-border/40 pt-3 text-[11px] text-ink-secondary">
+          Nothing spent yet
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** The top row: countdown, RSVP, total spent and task progress. */
 export function StatCards({ data }: { data: Dashboard }) {
   const { wedding, tasks } = data;
@@ -126,13 +163,7 @@ export function StatCards({ data }: { data: Dashboard }) {
 
       <RsvpCard overall={data.rsvp.overall} />
 
-      {/* TODO(Phase 5): show the total here once `data.money` is not null. */}
-      <NotStartedCard
-        label="Total spent"
-        note="Record your first expense to see the total"
-        href="/money"
-        action="Open Money"
-      />
+      <MoneyCard money={data.money} />
 
       {tasks.total === 0 ? (
         <NotStartedCard label="Tasks" note="No tasks yet" href="/tasks" action="Add task" />

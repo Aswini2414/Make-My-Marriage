@@ -15,6 +15,11 @@ export type ExpenseItem = {
   paidBy: string;
   mode: PaymentMode;
   note?: string;
+  hasReceipt: boolean;
+  receiptFileId?: string;
+  /** For display only. */
+  receiptFileName?: string;
+  receiptUploadedAt?: string;
   createdBy: { id: string; name: string };
 };
 

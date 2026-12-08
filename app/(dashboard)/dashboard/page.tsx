@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ButtonLink } from "@/components/Button";
 import { InvitesStrip } from "@/components/dashboard/InvitesStrip";
 import { MyTasks } from "@/components/dashboard/MyTasks";
+import { RefreshAfterBack } from "@/components/dashboard/RefreshAfterBack";
 import { SetupChecklist } from "@/components/dashboard/SetupChecklist";
 import { StatCards } from "@/components/dashboard/StatCards";
 import { UpcomingEvents } from "@/components/dashboard/UpcomingEvents";
@@ -22,6 +23,7 @@ export default async function DashboardPage() {
 
   return (
     <>
+      <RefreshAfterBack />
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 bg-ivory px-5 py-5 sm:px-8">
         <div className="min-w-0">
           <p className="text-xs text-ink-secondary">

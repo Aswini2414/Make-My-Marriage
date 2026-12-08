@@ -27,8 +27,11 @@ export type Dashboard = {
       headcount: number;
     }[];
   };
-  // TODO(Phase 5): `{ totalSpentPaise }` from the expense log. `null` until then.
-  money: null;
+  /** From the expense log. `lastExpense` is the one recorded most recently. */
+  money: {
+    totalSpentPaise: number;
+    lastExpense: { description: string; amountPaise: number; date: string } | null;
+  };
   tasks: {
     total: number;
     done: number;

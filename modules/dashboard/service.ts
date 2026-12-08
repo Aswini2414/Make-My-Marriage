@@ -10,6 +10,8 @@ import { rsvpCountsByEvent, rsvpOverall } from "@/modules/rsvp/counts";
 import { InvitationSend } from "@/modules/invitations/model";
 import { MemberInvite, Membership } from "@/modules/members/model";
 import { sumExpenses } from "@/modules/money/expenses";
+import { Expense } from "@/modules/money/model";
+import { CATEGORY_LABELS, type ExpenseCategory } from "@/modules/money/schema";
 import { sumGiftCash } from "@/modules/money/gifts";
 import { type Actor, listTasks } from "@/modules/tasks/service";
 import { Wedding } from "@/modules/weddings/model";
@@ -20,10 +22,7 @@ import type { Dashboard } from "./types";
 const UPCOMING_EVENTS = 5;
 const NEXT_TASKS = 3;
 
-/**
- * Total spent and total cash received, for the dashboard's Money card. The card still says "not
- * started" (`money: null` below) until it is built.
- */
+/** Total spent and total cash received, for the dashboard's Money card. */
 export async function getMoneyTotals(
   weddingId: string,
 ): Promise<{ totalSpentPaise: number; totalCashPaise: number }> {
@@ -53,6 +52,8 @@ export async function getDashboard(weddingId: string, actor: Actor): Promise<Das
     overall,
     byEvent,
     sentSomething,
+    totals,
+    lastExpense,
   ] = await Promise.all([
     Wedding.findById(wid).select("brideName groomName weddingDate").lean(),
     listUpcomingEvents(weddingId, today, UPCOMING_EVENTS),
@@ -73,6 +74,11 @@ export async function getDashboard(weddingId: string, actor: Actor): Promise<Das
     rsvpOverall(wid),
     rsvpCountsByEvent(wid),
     InvitationSend.exists({ weddingId: wid, status: "completed" }),
+    getMoneyTotals(weddingId),
+    Expense.findOne({ weddingId: wid })
+      .sort({ createdAt: -1, _id: -1 })
+      .select("description category amountPaise date")
+      .lean(),
   ]);
   if (!wedding) throw new ApiError("NOT_FOUND");
 
@@ -107,8 +113,17 @@ export async function getDashboard(weddingId: string, actor: Actor): Promise<Das
         }),
       })),
     },
-    // Wired up with the Money card: `{ totalSpentPaise }` from getMoneyTotals.
-    money: null,
+    money: {
+      totalSpentPaise: totals.totalSpentPaise,
+      lastExpense: lastExpense
+        ? {
+            description:
+              lastExpense.description || CATEGORY_LABELS[lastExpense.category as ExpenseCategory],
+            amountPaise: lastExpense.amountPaise,
+            date: lastExpense.date,
+          }
+        : null,
+    },
     tasks: {
       total: summary.total,
       done: summary.done,

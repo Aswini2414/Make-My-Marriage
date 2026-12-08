@@ -692,7 +692,7 @@ All Money endpoints need **Member** access.
 | --- | --- | --- |
 | GET | `/api/expenses` | Expense log, paginated, newest first |
 | POST | `/api/expenses` | Add an expense |
-| GET | `/api/expenses/:id` | One expense, with a signed receipt link |
+| GET | `/api/expenses/:id` | One expense |
 | PATCH | `/api/expenses/:id` | Update an expense |
 | DELETE | `/api/expenses/:id` | Delete an expense and its receipt |
 | GET | `/api/expenses/summary` | Total spent, and totals by category, event and payer |
@@ -724,18 +724,21 @@ All Money endpoints need **Member** access.
   "paidBy": "Ravi's father",
   "mode": "upi",
   "note": "Balance due on the day",
-  "receiptKey": "weddings/…/receipts/….jpg",
+  "hasReceipt": true,
+  "receiptFileId": "…",
+  "receiptFileName": "mandap-receipt.jpg",
+  "receiptUploadedAt": "2027-01-20T09:30:00.000Z",
   "createdBy": { "id": "…", "name": "Leela" }
 }
 ```
 
-`GET /api/expenses/:id` adds `receiptUrl`, a signed view link valid for 1 hour.
+- An expense has at most one receipt. `hasReceipt` is always present; `receiptFileId`, `receiptFileName` (display only, may be absent) and `receiptUploadedAt` appear only with a receipt. No object key, storage address or signed link is ever part of an expense. To view the photo, ask `GET /api/files/:receiptFileId/download-url` at the time of viewing.
 
 - `eventName` is added to the object when it has an event.
 - `amountPaise` is a whole number from 1 to 100,000,000,000 (₹100 crore). A fraction of a paisa is refused, never rounded.
 - `date` is a real day from 5 years back to 10 ahead.
 - `category` is one of `venue`, `catering`, `decoration`, `photography_video`, `clothing`, `jewellery`, `makeup_mehendi`, `music_entertainment`, `invitations_printing`, `gifts_return_gifts`, `priest_rituals`, `travel`, `other`. `mode` is `cash`, `upi`, `card` or `bank_transfer`.
-- Until receipts are built (step 5D), `receiptKey` is ignored, `receiptUrl` is not returned and deleting an expense has no file to delete.
+- Deleting an expense deletes its receipt file too. If storage fails, the expense is still deleted and the file is kept marked for the cleanup.
 - Until vendors are built (Phase 6), any `vendorId` in a create or update is a 400 on `vendorId`.
 - An `eventId` that is not this wedding's is a 400 on `eventId`.
 - Text fields refuse control characters, U+FFFE, U+FFFF and half of an emoji (400): an Excel file cannot hold them. Search text (`q`, and `household` on the guest list) refuses only a null byte, which the database cannot search for, so a stored value can always be filtered on; the pages clean their address-bar search text before asking. A cursor that does not hold a real position (for expenses, a real `YYYY-MM-DD`) is a 400 on `cursor`. An expense or gift is saved together with a write to its wedding, so one saved while the wedding is deleted is removed with it or answers 404.
@@ -759,7 +762,9 @@ Returns `{ "items": [ … ], "nextCursor": "…", "totalPaise": 125000000, "coun
 
 Takes the expense object without `id` and `createdBy`. `amountPaise`, `date`, `category`, `paidBy` and `mode` are required. Returns `201` with `{ "expense": { … } }`.
 
-- `receiptKey` must be a key issued for this wedding with `purpose: "receipt"`. The server checks the file exists in S3-compatible private storage (Backblaze B2) and records its size.
+- `receiptFileId` (optional) must be a `ready` file of this wedding with `purpose: "receipt"` that no expense has taken yet. Anything else (missing, another wedding, unfinished, already used) is the same 400 `VALIDATION_FAILED` on `receiptFileId`.
+- `PATCH /api/expenses/:id`: a `receiptFileId` sets or replaces the receipt under the same rule, `null` removes it, and leaving it out keeps it. The replaced or removed file is deleted from storage; if storage fails the change still succeeds and the file is kept marked for the cleanup.
+- The Excel export has a `Receipt` column that says `Yes` or `No`. It holds no links, because links expire.
 - 400 `UNKNOWN_CATEGORY` for a category not in the list.
 
 ### GET /api/expenses/summary
@@ -870,7 +875,7 @@ Only for a `ready` file in this wedding. A pending file answers 404.
 
 #### DELETE /api/files/:id
 
-Deletes the object from storage, then the record, and lowers `weddings.storageUsedBytes`. 204. If storage can't delete the object, the record stays (marked to retry) and the answer is 503 `STORAGE_UNAVAILABLE`.
+Deletes the object from storage, then the record, and lowers `weddings.storageUsedBytes`. 204. A receipt that an expense holds can't be deleted here (409 `FILE_IN_USE`): change or delete the expense instead. If storage can't delete the object, the record stays (marked to retry) and the answer is 503 `STORAGE_UNAVAILABLE`.
 
 ## Vendors
 
@@ -1067,7 +1072,8 @@ Sets `status` to `done`, with `completedAt` and `completedBy`. Allowed for the a
       "venueName": "Home", "guestCount": 0 }
   ],
   "rsvp": null,
-  "money": null,
+  "money": { "totalSpentPaise": 125000000,
+             "lastExpense": { "description": "Stage flowers advance", "amountPaise": 4500000, "date": "2027-01-20" } },
   "tasks": { "total": 48, "done": 30, "pending": 18, "overdue": 3,
              "mine": { "total": 9, "pending": 4, "overdue": 1,
                        "next": [ { "id": "…", "title": "…", "dueDate": "…", "overdue": true } ] } },
@@ -1078,7 +1084,7 @@ Sets `status` to `done`, with `completedAt` and `completedBy`. Allowed for the a
 
 - `daysToGo` is counted in India Standard Time, and is 0 on the wedding day.
 - `upcomingEvents` holds the next 5 events dated today or later, in date and time order. Past events are left out. `guestCount` is the number of guests invited (0 until Phase 3).
-- `rsvp` is `{ overall: { invited, attending, declined, notReplied }, byEvent: [ … ] }` (always present, zeros before any invitation). `money` is `null` until Phase 5, then `{ totalSpentPaise }`; the page shows a quiet "not started" card while it is `null`.
+- `rsvp` is `{ overall: { invited, attending, declined, notReplied }, byEvent: [ … ] }` (always present, zeros before any invitation). `money` is `{ totalSpentPaise, lastExpense }`, where `lastExpense` is the most recently recorded expense as `{ description, amountPaise, date }` (`description` falls back to the category name), or `null` when nothing has been spent.
 - `rsvp.byEvent` has one row per event: `{ id, name, invited, attending, declined, notReplied, headcount }`, where `headcount` is the number of people coming.
 - `rsvp.overall` counts each guest once: **attending** if they're coming to at least one event, **declined** if they declined everything they answered, and **not replied** if they haven't answered any.
 - `tasks` comes from the same counts as `GET /api/tasks` (`summary` and `mine`), so the overdue rule is the one in `modules/tasks/overdue.ts`. `tasks.mine` is the logged-in member's own: how many tasks they have in all (`total`, so "nothing assigned to me" differs from "all mine are done"), their open and overdue counts, and their next 3 open tasks, earliest due date first. Only those 3 are loaded; the counts cover every task.
@@ -1361,6 +1367,7 @@ Every error code the API returns, grouped by area. The UI matches on `code`, and
 | --- | --- | --- |
 | `FILE_TOO_LARGE` | 413 | A file over its size limit |
 | `FILE_TYPE_NOT_ALLOWED` | 400 | A file type that isn't allowed for its purpose |
+| `FILE_IN_USE` | 409 | Deleting a file that an expense holds |
 | `FILE_NOT_UPLOADED` | 400 | Confirming a file that isn't in storage, or whose size or type doesn't match what was declared |
 | `STORAGE_UNAVAILABLE` | 503 | Storage can't be reached or refused the request. The message never names the bucket, a key or a setting |
 | `STORAGE_FULL` | 409 | The wedding has reached its storage cap |

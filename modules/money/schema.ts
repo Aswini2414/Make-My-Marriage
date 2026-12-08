@@ -127,6 +127,9 @@ const giverName = requiredLine("Enter who gave it.", MAX_GIVER);
 const eventId = objectId("Choose an event from the list.");
 const guestId = objectId("Choose a guest from the list.");
 const vendorId = objectId("Choose a vendor from your list.");
+/** The one message for every receipt that can't be used, so it says nothing about why. */
+export const RECEIPT_MESSAGE = "Upload the receipt again.";
+const receiptFileId = objectId(RECEIPT_MESSAGE);
 
 // A form's empty optional field is "not set" when adding, and "clear it" when editing.
 const emptyToUndefined = (v: unknown) =>
@@ -142,7 +145,6 @@ const changesSomething = (v: object) => Object.values(v).some((x) => x !== undef
 
 // ---- expenses ----
 
-// `receiptKey` is not here until receipts arrive (5D), so it is dropped like any unknown field.
 export const createExpenseSchema = z.object({
   amountPaise,
   date: expenseDate,
@@ -153,6 +155,7 @@ export const createExpenseSchema = z.object({
   eventId: optional(eventId),
   vendorId: optional(vendorId),
   note: optional(note),
+  receiptFileId: optional(receiptFileId),
 });
 
 export const updateExpenseSchema = z
@@ -166,6 +169,7 @@ export const updateExpenseSchema = z
     eventId: clearable(eventId),
     vendorId: clearable(vendorId),
     note: clearable(note),
+    receiptFileId: clearable(receiptFileId),
   })
   .refine(changesSomething, somethingToChange);
 

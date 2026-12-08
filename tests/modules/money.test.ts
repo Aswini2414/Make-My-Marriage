@@ -207,10 +207,11 @@ describe("expenses", () => {
       paidBy: "Ravi's father",
       mode: "upi",
       note: "Balance due\non the day",
+      hasReceipt: false,
       createdBy: { id: s.userId, name: "admin" },
     });
-    // The receipt is reserved for 5D: not accepted yet.
-    expect((await Expense.findById(made.id).lean())!.receiptKey).toBeUndefined();
+    // An object key sent by a client is not a field: it is dropped.
+    expect(await Expense.findById(made.id).lean()).not.toHaveProperty("receiptKey");
 
     const res = await send(getExpenseRoute, "/api/expenses/x", { userId: s.userId }, made.id);
     expect((await res.json()).expense).toEqual(made);
@@ -888,7 +889,7 @@ describe("gift return gifts, type and count", () => {
 });
 
 describe("dashboard totals", () => {
-  it("gives total spent and cash received, without changing the dashboard yet", async () => {
+  it("gives total spent and cash received, and the dashboard shows the spend", async () => {
     const s = await setup();
     expect(await getMoneyTotals(String(s.weddingId))).toEqual({
       totalSpentPaise: 0,
@@ -903,7 +904,7 @@ describe("dashboard totals", () => {
       totalCashPaise: 7,
     });
     const dashboard = await getDashboard(String(s.weddingId), { userId: s.userId, role: "admin" });
-    expect(dashboard.money).toBeNull();
+    expect(dashboard.money.totalSpentPaise).toBe(35);
   });
 });
 
@@ -971,6 +972,7 @@ describe("Excel export", () => {
       "Payment mode",
       "Note",
       "Recorded by",
+      "Receipt",
     ]);
     const first = rowValues(sheet, 2);
     expect((first[0] as Date).toISOString()).toBe("2027-01-02T00:00:00.000Z");
@@ -983,6 +985,7 @@ describe("Excel export", () => {
       "Bank transfer",
       "Paid",
       "admin",
+      "No",
     ]);
     expect(sheet.getCell("A2").numFmt).toBe(DATE_FORMAT);
     // Stored with its escaped commas (Indian grouping); exceljs drops the escapes on reading.

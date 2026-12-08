@@ -3,7 +3,7 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
-  ListObjectsV2Command,
+  ListObjectVersionsCommand,
   PutObjectCommand,
   S3Client,
   type S3ClientConfig,
@@ -123,13 +123,15 @@ export function headObject(key: string): Promise<{ size: number; contentType: st
   });
 }
 
-/** Deletes one object. Deleting one that is already gone is not an error. */
+/** Deletes one object for good. Deleting one that is already gone is not an error. */
 export function deleteObject(key: string) {
   assertKey(key);
-  return guarded("delete", () => deleteKeys([key]));
+  return guarded("delete", async () => {
+    await deleteVersions(key, (found) => found === key);
+  });
 }
 
-/** Deletes every object under a prefix, such as weddingKeyPrefix(weddingId). */
+/** Deletes every object under a prefix, such as weddingKeyPrefix(weddingId). Returns how many. */
 export function deletePrefix(prefix: string): Promise<number> {
   // Never a whole environment or the whole bucket: at least <prefix>/weddings/<id>/.
   if (
@@ -140,35 +142,54 @@ export function deletePrefix(prefix: string): Promise<number> {
   ) {
     throw new Error("Storage prefix must be one wedding's folder.");
   }
-  return guarded("delete folder", async () => {
-    let deleted = 0;
-    let token: string | undefined;
-    do {
-      const page = await s3().send(
-        new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }),
-      );
-      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [o.Key] : []));
-      if (keys.length > 0) {
-        await deleteKeys(keys);
-        deleted += keys.length;
-      }
-      token = page.IsTruncated ? page.NextContinuationToken : undefined;
-    } while (token);
-    return deleted;
-  });
+  return guarded("delete folder", () => deleteVersions(prefix, () => true));
 }
 
-async function deleteKeys(keys: string[]) {
-  const result = await s3().send(
-    new DeleteObjectsCommand({
-      Bucket: bucket(),
-      Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
-    }),
-  );
-  // DeleteObjects answers 200 even when single keys fail; those are listed in Errors.
-  if (result.Errors && result.Errors.length > 0) {
-    throw Object.assign(new Error("Some objects were not deleted."), {
-      name: result.Errors[0]?.Code ?? "DeleteFailed",
-    });
+/**
+ * Backblaze keeps old versions, and a delete by name alone only hides the file: the photo would
+ * stay in the bucket. So every version (and hide marker) is deleted by its version id. Returns the
+ * number of different objects removed.
+ */
+async function deleteVersions(prefix: string, wanted: (key: string) => boolean) {
+  const removed = new Set<string>();
+  let KeyMarker: string | undefined;
+  let VersionIdMarker: string | undefined;
+  do {
+    const page = await s3().send(
+      new ListObjectVersionsCommand({
+        Bucket: bucket(),
+        Prefix: prefix,
+        KeyMarker,
+        VersionIdMarker,
+      }),
+    );
+    const found = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])].flatMap((v) =>
+      v.Key && wanted(v.Key) ? [{ Key: v.Key, VersionId: v.VersionId }] : [],
+    );
+    if (found.length > 0) {
+      await deleteBatch(found);
+      for (const v of found) removed.add(v.Key);
+    }
+    KeyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+    VersionIdMarker = page.IsTruncated ? page.NextVersionIdMarker : undefined;
+  } while (KeyMarker);
+  return removed.size;
+}
+
+/** At most 1,000 at a time, which is also the size of one listing page. */
+async function deleteBatch(objects: { Key: string; VersionId?: string }[]) {
+  for (let at = 0; at < objects.length; at += 1000) {
+    const result = await s3().send(
+      new DeleteObjectsCommand({
+        Bucket: bucket(),
+        Delete: { Objects: objects.slice(at, at + 1000), Quiet: true },
+      }),
+    );
+    // DeleteObjects answers 200 even when single keys fail; those are listed in Errors.
+    if (result.Errors && result.Errors.length > 0) {
+      throw Object.assign(new Error("Some objects were not deleted."), {
+        name: result.Errors[0]?.Code ?? "DeleteFailed",
+      });
+    }
   }
 }

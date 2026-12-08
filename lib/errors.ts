@@ -46,6 +46,7 @@ export const ERROR_STATUS = {
   FILE_TYPE_NOT_ALLOWED: 400,
   FILE_NOT_UPLOADED: 400,
   STORAGE_UNAVAILABLE: 503,
+  FILE_IN_USE: 409,
   STORAGE_FULL: 409,
   QR_EXISTS_FOR_EVENT: 409,
   UPLOADS_OFF: 403,
@@ -95,6 +96,7 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   FILE_NOT_UPLOADED: "The upload didn't arrive or doesn't match. Please try uploading again.",
   STORAGE_UNAVAILABLE: "File storage isn't available right now. Please try again in a few minutes.",
   STORAGE_FULL: "This wedding has used all of its file storage.",
+  FILE_IN_USE: "That photo is on an expense. Change the expense instead.",
 };
 
 export type FieldErrors = Record<string, string>;

@@ -148,7 +148,7 @@ MongoDB stores everything except files. Every collection except `users`, `passwo
 | `guests` | weddingId, name, phone, email, relation, household, eventIds, inviteTokenHash | One personal invitation link per guest |
 | `rsvps` | weddingId, guestId, eventId, attending, headcount, respondedAt | One document per guest per event |
 | `invitationSends` | weddingId, kind (invite or reminder), eventIds, guestIds, sentCount, failedGuestIds, status, startedBy | Tracks batched sending and progress |
-| `expenses` | weddingId, amountPaise, date, category, eventId, vendorId, paidBy, mode, note, receiptKey | `eventId` and `vendorId` are optional |
+| `expenses` | weddingId, amountPaise, date, category, eventId, vendorId, paidBy, mode, note, receiptFileId | `eventId` and `vendorId` are optional |
 | `gifts` | weddingId, giverName, guestId, cashPaise, itemDescription, eventId, returnGift, returnGiftDone, note | Either cash or an item, or both |
 | `vendors` | weddingId, name, category, city, contactPerson, phone, email, mapsLink, websiteLink, status, quote, notes, eventIds, sharedVendorId | Private to the wedding |
 | `sharedVendors` | name, category, city, phone, mapsLink, websiteLink, addedByWeddingId | The community directory. Business details only, no `weddingId` filter on reads |
@@ -335,7 +335,7 @@ Each email is built from one English template. It includes the couple's names, t
 ### Photo upload by QR code
 
 1. The guest scans the QR code and opens `/u/<token>`. The server checks the token and that uploads are on, then shows the upload page with an optional name field.
-2. The guest picks up to 50 photos. In the browser, `browser-image-compression` makes two versions of each: a full image at about 2000px wide and under 2 MB, and a thumbnail at about 400px wide.
+2. The guest picks up to 50 photos. In the browser, `lib/image-compress.ts` makes two versions of each: a full image at about 2000px wide and under 2 MB, and a thumbnail at about 400px wide.
 3. The browser calls `POST /api/public/upload/:token/urls` with the file count and sizes. The server checks limits and returns two **signed upload URLs** per photo, valid for 10 minutes.
 4. The browser uploads each file straight to storage with a `PUT` to its signed URL, showing progress per photo.
 5. The browser calls `POST /api/public/upload/:token/complete` with the keys that uploaded. The server confirms each object exists in storage, then saves the `photos` records.
@@ -350,10 +350,11 @@ Each email is built from one English template. It includes the couple's names, t
 
 ### Receipts in Money
 
-1. While adding an expense, the member attaches a receipt photo (JPEG, PNG or WebP, up to 5 MB).
+1. While adding or editing an expense, the member picks a photo (or takes one on a phone). The browser shrinks it with `lib/image-compress.ts`: orientation applied, long edge at most 1600 px, re-encoded as JPEG (which drops the metadata), aiming under 500 KB. Phase 8 reuses this helper.
 2. The browser calls `POST /api/files/upload-url` with `purpose: "receipt"`, the content type, the size and the file name. The server checks the type, size, the wedding's storage cap and a rate limit, saves a `pending` `files` record and returns a signed upload URL valid for 5 minutes.
 3. The browser uploads straight to storage with `PUT`, then calls `POST /api/files/:id/confirm`. The server checks the object's size and type against what was declared and marks the file `ready`. A wrong object is deleted and the browser asks for a new link; the pending record is removed later by the cleanup.
-4. Opening the expense requests a signed view URL (`GET /api/files/:id/download-url`, valid 10 minutes), so receipts are only ever visible to members.
+4. Saving the expense sends the `receiptFileId`; the server marks the file attached in the same transaction. Replacing, removing or deleting the expense deletes the old file. Backblaze keeps old versions and a delete by name only hides a file, so `lib/storage.ts` deletes every version of the object by its version id.
+5. Viewing the photo requests a fresh signed URL (`GET /api/files/:id/download-url`, valid 10 minutes) each time, so receipts are only ever visible to members.
 
 ### Adding a member
 
@@ -403,7 +404,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 - **Rate limiting** is stored in a small `rateLimits` collection with a TTL index, because Vercel doesn't keep memory between requests. It covers login, signup, forgot-password, RSVP and upload routes.
 - **Cross-site request protection:** the session cookie is `sameSite=lax`, and every write request checks that the `Origin` header matches `APP_URL`.
 - **Input** is validated by Zod on every route. Mongoose is set to `strictQuery` so unexpected fields are ignored.
-- **Uploads** are limited to image types for photos, and images or PDF for receipts, with size checks before signed URLs are issued.
+- **Uploads** are limited to image types for photos and receipts, with size checks before signed URLs are issued.
 - **Security headers** set in `next.config`: Content-Security-Policy, X-Frame-Options and Referrer-Policy.
 - **The wedding website** sends `noindex` so search engines don't list it.
 - **Secrets** live only in environment variables. Errors returned to the browser never include stack traces.

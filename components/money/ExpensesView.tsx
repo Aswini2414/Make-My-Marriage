@@ -5,6 +5,8 @@ import { Button } from "@/components/Button";
 import { PlusBoldIcon } from "@/components/icons";
 import { getJson } from "@/lib/api-client";
 import { formatPaise } from "@/lib/money";
+import { CATEGORY_LABELS } from "@/modules/money/schema";
+import { ReceiptViewer } from "./receipt/ReceiptViewer";
 import { showingText } from "@/modules/guests/format";
 import {
   clearFilter,
@@ -61,6 +63,7 @@ export function ExpensesView({
   const [payers, setPayers] = useState(initialPayers);
   const [panel, setPanel] = useState<Panel>();
   const [deleting, setDeleting] = useState<ExpenseItem>();
+  const [viewing, setViewing] = useState<ExpenseItem>();
 
   const refreshAside = useCallback(async () => {
     const [s, p] = await Promise.all([
@@ -116,6 +119,7 @@ export function ExpensesView({
       returnToRef.current = expense.id;
       setDeleting(expense);
     },
+    onViewReceipt: (expense: ExpenseItem) => setViewing(expense),
   };
   const lastPage = !list.nextCursor;
   const showing = showingText(listPage, PAGE_SIZE, items.length, list.count);
@@ -238,6 +242,13 @@ export function ExpensesView({
                 }
               : undefined
           }
+        />
+      )}
+      {viewing?.receiptFileId && (
+        <ReceiptViewer
+          fileId={viewing.receiptFileId}
+          label={`Receipt for ${CATEGORY_LABELS[viewing.category]} ${formatPaise(viewing.amountPaise)}`}
+          onClose={() => setViewing(undefined)}
         />
       )}
       {deleting && (

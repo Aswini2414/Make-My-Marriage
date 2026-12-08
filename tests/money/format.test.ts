@@ -41,6 +41,7 @@ const expense: ExpenseItem = {
   paidBy: "Radha's father",
   mode: "bank_transfer",
   note: "Mandap decoration\nsecond line",
+  hasReceipt: false,
   createdBy: { id: "b".repeat(24), name: "Leela" },
 };
 

@@ -259,8 +259,7 @@ One line in the expense log.
 | `paidBy` | String | Yes | 1 to 80 characters. The person's name, typed in, since the payer may not be a member |
 | `mode` | String | Yes | `cash`, `upi`, `card` or `bank_transfer` |
 | `note` | String | No | Up to 500 characters |
-| `receiptKey` | String | No | Object key of the receipt image or PDF |
-| `receiptSizeBytes` | Int | No | Added to `weddings.storageUsedBytes` |
+| `receiptFileId` | ObjectId | No | Refers to `files`: the one receipt photo. Unique across expenses. Sizes are counted by the `files` record |
 | `createdBy` | ObjectId | Yes | Refers to `users`. Who recorded it |
 
 **Categories**, defined in code (`modules/money/schema.ts`): venue, catering, decoration, photography and video, clothing, jewellery, makeup and mehendi, music and entertainment, invitations and printing, gifts and return gifts, priest and rituals, travel, other. Stored as `venue`, `catering`, `decoration`, `photography_video`, `clothing`, `jewellery`, `makeup_mehendi`, `music_entertainment`, `invitations_printing`, `gifts_return_gifts`, `priest_rituals`, `travel`, `other`.
@@ -397,6 +396,7 @@ One uploaded file (a receipt now, photos later) and where it is in the upload. T
 | `uploadedBy` | ObjectId | Yes | Refers to `users` |
 | `originalName` | String | No | For display only: cleaned of control characters and path parts, up to 120 characters. Never used in a key |
 | `confirmedAt` | Date | No | Set when the status becomes `ready` |
+| `attachedAt` | Date | No | Set when an expense takes the file, in the same transaction. An attached file belongs to one expense and can only be deleted through it |
 | `deleteFailedAt` | Date | No | Set when a delete of the file starts. A file with it can't be confirmed or downloaded. If the delete doesn't finish (storage refused), the cleanup retries it |
 | `createdAt` | Date | Yes | Set by the server. Pending files older than 1 hour are removed by the cleanup |
 
@@ -461,6 +461,7 @@ Every index below is declared in its Mongoose schema and created when the app st
 | `invitationSends` | `{ weddingId: 1, status: 1 }` |  | Finding sends to resume |
 | `expenses` | `{ weddingId: 1, date: -1 }` |  | Expense log, newest first; total spent |
 | `expenses` | `{ weddingId: 1, vendorId: 1 }` |  | Total paid to a vendor |
+| `expenses` | `{ receiptFileId: 1 }` | unique, partial where `receiptFileId` exists | One expense per receipt |
 | `gifts` | `{ weddingId: 1, createdAt: -1 }` |  | Gift list; totals |
 | `vendors` | `{ weddingId: 1, category: 1, status: 1 }` |  | Vendor list by category and status |
 | `sharedVendors` | `{ category: 1, city: 1, hidden: 1, useCount: -1 }` |  | Browsing the directory, most used first |
@@ -593,7 +594,7 @@ Everything else is a single write and needs no transaction.
 
 ### Cleaning up abandoned uploads
 
-A browser can ask for an upload link and never finish. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then.
+A browser can ask for an upload link and never finish. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It also removes `ready` receipts that no expense has taken 24 hours after they were confirmed (a panel closed without saving). A receipt that an expense lets go of is marked `deleteFailedAt` in the same transaction as the expense change, so a delete that never ran is retried like any other. The browser does not delete a file whose upload is unfinished (storage might still write it after the record had gone); the 1-hour pending cleanup does. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then.
 
 ### Keeping counters correct
 
