@@ -26,7 +26,8 @@ Set each one in Vercel under Project Settings > Environment Variables, for the *
 | `EMAIL_REPLY_TO`, `EMAIL_SENDS_PER_SECOND` | Optional | Reply-To address; sends per second (default `2`) |
 | `EMAIL_DEV_REDIRECT` | Do not set | Development and tests only. Ignored in production (a warning is logged), so a leftover value cannot redirect guests' email |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | **Deprecated** fallback | Used only when `SMTP_HOST` is not set. When both are set, the SMTP settings win. Remove once Resend works |
-| `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Photo and receipt uploads (S3-compatible private storage, Backblaze B2) | Only when the files area is used (not built yet), so the app starts without them. Already set in Vercel. Server-side only: never `NEXT_PUBLIC_`, never logged |
+| `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Photo and receipt uploads (S3-compatible private storage, Backblaze B2) | Only when the files area is used, so the app starts without them. Already set in Vercel. Server-side only: never `NEXT_PUBLIC_`, never logged |
+| `STORAGE_WEDDING_CAP_BYTES` | Optional | Per-wedding storage cap in bytes. Default 2 GiB (`2147483648`) |
 | `STORAGE_KEY_PREFIX` | Optional | First part of every object key. Default `prod` in production and `local` elsewhere, so the two never mix in the shared bucket. Leave unset in Vercel |
 
 `NODE_ENV` is set to `production` by Vercel. `NEXT_DIST_DIR` is for local testing only: never set it in Vercel.
@@ -43,6 +44,17 @@ Photos and receipts will live in S3-compatible private storage on Backblaze B2. 
 - **CORS** (on the bucket): allowed origins `https://makemymarriage.cyou` and `http://localhost:3000`; allowed operations `PUT` and `GET` (S3-compatible); allowed headers: all; exposed headers: `ETag`; max age 3600 seconds.
 - **Settings in the app:** `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY`. They are read only when the files area is used. The client uses path-style URLs and sends checksums only when an operation requires one (`lib/storage.ts`).
 - **Do not** change the bucket's privacy, its CORS rules or a key's scope from the app or a script. Never paste a key into chat, a screenshot, a commit or a log.
+
+### Trying a real upload locally
+
+1. `.env.local` holds the five `B2_*` values (the local key) and `MONGODB_URI`. Leave `STORAGE_KEY_PREFIX` unset so objects go under `local/`.
+2. `npm run dev`, sign in as an Admin or Manager.
+3. Open `http://localhost:3000/dev/storage-test` (not available in production), pick a JPEG, PNG or WebP up to 5 MB and press Upload. The page asks for an upload link, sends the file straight to the bucket, confirms it and shows a link to view it (valid 10 minutes).
+4. If the upload step fails with a network error, the bucket's CORS rules do not allow `PUT` from the address you opened (see CORS above). The app never changes CORS.
+
+### Cleaning up abandoned uploads
+
+Someone can ask for an upload link and never finish. Those `pending` records and any stray object are removed by `npm run storage:cleanup` (pending files older than 1 hour, plus deletes that failed earlier). The app has no scheduled jobs yet and adds none for this step. Until then run it by hand now and then; until it runs, abandoned pending uploads keep counting against a wedding's cap. When a scheduler is wanted, add a Vercel Cron entry that calls a route protected by a `CRON_SECRET` variable and runs the same `cleanupStaleFiles` helper (hourly is enough).
 
 ### Rotating a key
 

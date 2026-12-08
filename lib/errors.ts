@@ -44,6 +44,8 @@ export const ERROR_STATUS = {
   // Files, photos and QR codes
   FILE_TOO_LARGE: 413,
   FILE_TYPE_NOT_ALLOWED: 400,
+  FILE_NOT_UPLOADED: 400,
+  STORAGE_UNAVAILABLE: 503,
   STORAGE_FULL: 409,
   QR_EXISTS_FOR_EVENT: 409,
   UPLOADS_OFF: 403,
@@ -90,6 +92,9 @@ const DEFAULT_MESSAGES: Partial<Record<ErrorCode, string>> = {
   IMPORT_FILE_INVALID: "We couldn't read that file. Use the template and save it as .csv or .xlsx.",
   FILE_TOO_LARGE: "That file is too large.",
   FILE_TYPE_NOT_ALLOWED: "Upload a .csv or .xlsx file.",
+  FILE_NOT_UPLOADED: "The upload didn't arrive or doesn't match. Please try uploading again.",
+  STORAGE_UNAVAILABLE: "File storage isn't available right now. Please try again in a few minutes.",
+  STORAGE_FULL: "This wedding has used all of its file storage.",
 };
 
 export type FieldErrors = Record<string, string>;

@@ -10,6 +10,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { storageEnv, storageKeyPrefix } from "@/lib/env";
+import { ApiError } from "@/lib/errors";
 
 // S3-compatible private storage (Backblaze B2). The bucket is private: every upload and view
 // goes through a short-lived signed URL. Keys look like
@@ -17,8 +18,8 @@ import { storageEnv, storageKeyPrefix } from "@/lib/env";
 // function here refuses a key outside <prefix>/weddings/, so a mistake cannot reach other data.
 // Nothing here logs a key, a URL or a setting.
 
-export const UPLOAD_URL_TTL_SECONDS = 10 * 60;
-export const VIEW_URL_TTL_SECONDS = 60 * 60;
+export const UPLOAD_URL_TTL_SECONDS = 5 * 60;
+export const DOWNLOAD_URL_TTL_SECONDS = 10 * 60;
 
 let client: S3Client | undefined;
 
@@ -41,6 +42,16 @@ export function clientConfig(env = storageEnv()): S3ClientConfig {
   };
 }
 
+/** Whether the B2 settings are all present and valid. Never throws and never reveals a value. */
+export function storageConfigured(): boolean {
+  try {
+    storageEnv();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function s3() {
   return (client ??= new S3Client(clientConfig()));
 }
@@ -57,47 +68,69 @@ function assertKey(key: string) {
   }
 }
 
-/** A URL the browser can PUT the file to, with the same Content-Type. */
-export function signedUploadUrl(key: string, contentType: string) {
-  assertKey(key);
-  return getSignedUrl(
-    s3(),
-    new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }),
-    {
-      expiresIn: UPLOAD_URL_TTL_SECONDS,
-    },
-  );
-}
-
-/** A URL for viewing a private object, valid for 1 hour. */
-export function signedViewUrl(key: string) {
-  assertKey(key);
-  return getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
-    expiresIn: VIEW_URL_TTL_SECONDS,
-  });
-}
-
-/** The object's size in bytes, or null if it doesn't exist. */
-export async function objectSize(key: string): Promise<number | null> {
-  assertKey(key);
+/**
+ * Runs a storage call. Any failure becomes STORAGE_UNAVAILABLE with a fixed message. Only the
+ * error's name and HTTP status are logged: never the endpoint, bucket, key, URL or SDK message.
+ */
+async function guarded<T>(what: string, fn: () => Promise<T>): Promise<T> {
   try {
-    const head = await s3().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
-    return head.ContentLength ?? 0;
+    return await fn();
   } catch (err) {
-    if ((err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404)
-      return null;
-    throw err;
+    if (err instanceof ApiError) throw err;
+    const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+    console.error(`[storage] ${what} failed`, e.name ?? "Error", e.$metadata?.httpStatusCode ?? "");
+    throw new ApiError("STORAGE_UNAVAILABLE");
   }
 }
 
-/** Deletes one object. */
+/** A URL the browser can PUT the file to (5 minutes), and the headers it must send. */
+export function createUploadUrl(key: string, contentType: string) {
+  assertKey(key);
+  return guarded("upload url", async () => ({
+    url: await getSignedUrl(
+      s3(),
+      new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType }),
+      // Sign the content type too, so storage refuses a PUT with a different one.
+      { expiresIn: UPLOAD_URL_TTL_SECONDS, signableHeaders: new Set(["content-type"]) },
+    ),
+    headers: { "Content-Type": contentType },
+  }));
+}
+
+/** A URL for viewing a private object (10 minutes). */
+export function createDownloadUrl(key: string) {
+  assertKey(key);
+  return guarded("download url", () =>
+    getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
+      expiresIn: DOWNLOAD_URL_TTL_SECONDS,
+    }),
+  );
+}
+
+/** The object's size and content type, or null if it doesn't exist. */
+export function headObject(key: string): Promise<{ size: number; contentType: string } | null> {
+  assertKey(key);
+  return guarded("head", async () => {
+    try {
+      const head = await s3().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+      return { size: head.ContentLength ?? 0, contentType: head.ContentType ?? "" };
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      // A missing bucket is a failure, not a missing object.
+      if (e.name === "NotFound" || e.name === "NoSuchKey") return null;
+      throw err;
+    }
+  });
+}
+
+/** Deletes one object. Deleting one that is already gone is not an error. */
 export function deleteObject(key: string) {
   assertKey(key);
-  return deleteKeys([key]);
+  return guarded("delete", () => deleteKeys([key]));
 }
 
 /** Deletes every object under a prefix, such as weddingKeyPrefix(weddingId). */
-export async function deletePrefix(prefix: string): Promise<number> {
+export function deletePrefix(prefix: string): Promise<number> {
   // Never a whole environment or the whole bucket: at least <prefix>/weddings/<id>/.
   if (
     !prefix.startsWith(`${storageKeyPrefix()}/weddings/`) ||
@@ -107,27 +140,35 @@ export async function deletePrefix(prefix: string): Promise<number> {
   ) {
     throw new Error("Storage prefix must be one wedding's folder.");
   }
-  let deleted = 0;
-  let token: string | undefined;
-  do {
-    const page = await s3().send(
-      new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }),
-    );
-    const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [o.Key] : []));
-    if (keys.length > 0) {
-      await deleteKeys(keys);
-      deleted += keys.length;
-    }
-    token = page.IsTruncated ? page.NextContinuationToken : undefined;
-  } while (token);
-  return deleted;
+  return guarded("delete folder", async () => {
+    let deleted = 0;
+    let token: string | undefined;
+    do {
+      const page = await s3().send(
+        new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }),
+      );
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [o.Key] : []));
+      if (keys.length > 0) {
+        await deleteKeys(keys);
+        deleted += keys.length;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return deleted;
+  });
 }
 
 async function deleteKeys(keys: string[]) {
-  await s3().send(
+  const result = await s3().send(
     new DeleteObjectsCommand({
       Bucket: bucket(),
       Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
     }),
   );
+  // DeleteObjects answers 200 even when single keys fail; those are listed in Errors.
+  if (result.Errors && result.Errors.length > 0) {
+    throw Object.assign(new Error("Some objects were not deleted."), {
+      name: result.Errors[0]?.Code ?? "DeleteFailed",
+    });
+  }
 }

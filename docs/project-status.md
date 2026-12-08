@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 7, 2026 (Phase 5, step 5C: the Money page, Gifts tab) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5B, the Expenses tab (see `git log`)
+**Last updated:** Dec 8, 2026 (Phase 5, step 5D server: file upload and download) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5C, the Gifts tab (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -14,15 +14,27 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
-| 5. Money: expenses and gifts | 🟡 In progress (5A backend, 5B Expenses page, 5C Gifts page) |
+| 5. Money: expenses and gifts | 🟡 In progress (5A backend, 5B Expenses page, 5C Gifts page, 5D server files API) |
 | 6. Vendors | ⬜ Not started |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 5, step **5D: receipt photos** (the files module, upload and view on the Expenses tab). The dashboard's total-spent card comes after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload comes with the files module.
+**Next up:** Phase 5, step **5D UI: receipt photos on the Expenses tab** (attach in the expense panel, view, remove; link an expense to a file id; add expenses' delete and the files `$inc` for the expense). The dashboard's total-spent card comes after. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 5, step 5D (server): file upload and download
+
+- New `files` collection (`modules/files/`): `weddingId`, `purpose` (`receipt`; `photo` reserved), `objectKey`, `contentType`, `sizeBytes`, `status` (`pending` or `ready`), `uploadedBy`, `originalName` (display only, cleaned, 120 characters), `confirmedAt`, `deleteFailedAt`. Indexes on `weddingId`, unique `objectKey`, and `status` plus `createdAt` for cleanup. Registered in `lib/models.ts`.
+- API for Admin and Manager, scoped to the wedding: `POST /api/files/upload-url` (JPEG, PNG or WebP up to 5 MB; checks the 2 GiB cap counting ready and pending; saves a pending record; returns `{ fileId, uploadUrl, headers, expiresInSeconds: 300 }`; 30 requests per member per hour), `POST /api/files/:id/confirm` (checks the object's existence, size and type, marks it ready, adds to `weddings.storageUsedBytes` once, idempotent; on a mismatch deletes the wrong object and leaves the pending record for the cleanup), `GET /api/files/:id/download-url` (ready files only, 10 minutes), `DELETE /api/files/:id` (object first, then record; if storage fails the record stays marked and the answer is 503). Another wedding's file answers the same 404 as a missing one.
+- Object keys are built only in `modules/files/keys.ts` through `objectKey()`, as `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>`, with the extension taken from the validated type; the file name is never part of a key.
+- `lib/storage.ts`: `createUploadUrl` (signs the content type, 5 minutes), `createDownloadUrl`, `headObject`, `deleteObject`, `deletePrefix`. Every storage failure becomes `STORAGE_UNAVAILABLE` (503) with a fixed message; only the error name and status are logged, never the endpoint, bucket, key, URL or SDK message. The client is still created lazily, so the app starts without B2 settings.
+- `deleteWedding` removes stored objects first (only when the wedding has file records; a storage failure stops the delete with 503, so it can be retried), then the `files` records in the transaction.
+- Cleanup: `cleanupStaleFiles` and `npm run storage:cleanup` delete pending files older than 1 hour and retry deletes that failed. No scheduler exists yet; the plan is in docs/deployment.md.
+- Dev page `/dev/storage-test` (404 in production): pick an image, ask for a link, PUT straight to storage, confirm, open the view link. It explains a CORS problem in plain words.
+- Optional `STORAGE_WEDDING_CAP_BYTES` (default 2147483648).
+- Tests: `tests/modules/files.test.ts` and `tests/lib/storage.test.ts` (no network; storage faked), covering keys, validation, the cap, confirm success and mismatch, idempotence, cross-wedding access, delete failure, cleanup, the wedding cascade, permissions and that no error or log holds a secret.
 
 ### Phase 5, step 5C: the Money page, Gifts tab
 
@@ -431,6 +443,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 8, 2026 | Phase 5D server, approved: **your brief overrides the earlier api-design text for receipts**: images only (PDF dropped), a 5-minute upload link and a 10-minute view link (was 10 minutes and 1 hour), the response is `{ fileId, uploadUrl, headers, expiresInSeconds }` and an expense will point at a file id (not a `receiptKey`); the docs were updated first. A `files` collection was added (docs said "never in MongoDB" about the bytes). Per-wedding cap 2 GiB, overridable with `STORAGE_WEDDING_CAP_BYTES`. `purpose` `cover` is not built. My calls: `HEAD` 404 counts as a missing object only for `NotFound`/`NoSuchKey`, so a missing bucket is an error; the wedding delete removes objects before the records so a storage failure leaves everything intact; a delete first marks the file (`deleteFailedAt`), which stops a confirm or download and lets the cleanup finish the job; the counter is lowered only by the record actually removed. After the 7-finding review: a missing object on confirm leaves the pending record (a late PUT can still land), the cap is re-checked after the record is created, and the wedding delete always clears the folder when storage is configured. |
 | Dec 7, 2026 | Phase 5C, approved: a return gift is pending or done only when one is written down (was: every gift not marked done), so the cards, the Pending filter and the table agree; `type` filter and `count` added to the gifts list. My calls: the Expenses/Gifts toggle is white with a lilac selected tab on both tabs; Money search boxes are 48px; the list engine is shared (`useFilteredList`) instead of copied; "Mark return gift as given" saves the whole form; a gift with both cash and an item opens as Cash and keeps its item until Item is chosen. |
 | Dec 7, 2026 | Phase 5B, approved: `count` and `lastDate` added to the expense summary, and `count` to the expense list (additive), so the cards and "Showing 1–25 of N" are exact. Component tests use jsdom and Testing Library (pinned dev dependencies). `db:seed` creates sample Money data in the `_dev` database. |
 | Dec 7, 2026 | Phase 5B, my calls: the footer total says "Total of the rows matching these filters" (or "all expenses"), since `totalPaise` is the filtered total, not the page's; `formatPaise` shows two digits for paise; "General" for no event; no receipt or vendor code until 5D and Phase 6. |

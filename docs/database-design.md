@@ -6,7 +6,7 @@ Oct 21, 2026 · @Leela Manikanta Cheekatla
 
 This document defines every MongoDB collection for version 1 of Make My Marriage: fields, types, rules, references, indexes, the main queries, and what happens when data is deleted. It expands the data model in the System Design document and is the reference for writing the Mongoose models.
 
-**Database:** one MongoDB Atlas database per environment, `mmm_dev` and `mmm_prod`. There are 17 collections.
+**Database:** one MongoDB Atlas database per environment, `mmm_dev` and `mmm_prod`. There are 18 collections.
 
 ### Conventions
 
@@ -22,7 +22,7 @@ This document defines every MongoDB collection for version 1 of Make My Marriage
 | Text | Trimmed on save. Emails are stored lowercase |
 | Enums | Stored as lowercase strings, such as `admin` or `manager`. The allowed values are listed with each field |
 | Tokens | Never stored in plain form. Every token is looked up by its SHA-256 hash, a 64-character hex string. Guest invitation and QR tokens, which must be re-sent or re-printed, are also stored encrypted with AES-256-GCM using a server key. Member invite and password reset tokens are hash only |
-| Files | Never stored in MongoDB. Documents keep the object key only, in S3-compatible private storage (Backblaze B2) |
+| Files | The bytes are never stored in MongoDB, only in S3-compatible private storage (Backblaze B2). A `files` document holds the object key and the details. Receipts and other uploads through `/api/files` are tracked there; photos keep their own keys until Phase 8 |
 | Deletes | Records are deleted outright, except `memberships`, which change to status `removed` so the history of who was in a workspace is kept |
 
 ### Field table legend
@@ -36,7 +36,7 @@ Each collection below has a table with these columns:
 
 ## Relationships
 
-The `weddings` document is the centre of the data. Twelve collections point to it through `weddingId`, so deleting a wedding means deleting everything that carries its ID.
+The `weddings` document is the centre of the data. Thirteen collections point to it through `weddingId`, so deleting a wedding means deleting everything that carries its ID.
 
 &#91;embedded content: collections by group · linked by weddingId\]
 
@@ -48,6 +48,7 @@ The dashed line shows that `sharedVendors` isn't owned by one wedding. A wedding
 | --- | --- | --- | --- |
 | `memberships` | `userId` | `users` | Each user has at most one active or invited membership |
 | `memberships` | `invitedBy` | `users` | Optional. Empty for the workspace creator |
+| `files` | `uploadedBy` | `users` | The member who asked for the upload link |
 | `weddings` | `createdBy` | `users` | The creator, who can't be removed |
 | `memberInvites` | `invitedBy` | `users` | The Admin who sent the invite |
 | `passwordResets` | `userId` | `users` |  |
@@ -147,7 +148,7 @@ One document per workspace. It holds the wedding details and the website setting
 | `galleryEnabled` | Boolean | Yes | Default `false`. When true, the gallery shows on the website |
 | `rsvpCutoffDate` | String | No | `YYYY-MM-DD`. After it, RSVP answers become read-only |
 | `customEventTypes` | \[String\] | Yes | Default empty. Event types added with **+ Add new type**, up to 30, each 1 to 40 characters |
-| `storageUsedBytes` | Int | Yes | Default `0`. Sum of `photos.sizeBytes` and receipt sizes, checked against the per-wedding cap |
+| `storageUsedBytes` | Int | Yes | Default `0`. Sum of `photos.sizeBytes` and the sizes of `ready` files. The cap check (2 GiB, or `STORAGE_WEDDING_CAP_BYTES`) adds the sizes of `pending` files and the new file to this |
 | `createdBy` | ObjectId | Yes | Refers to `users`. Can't be changed |
 
 Website slugs that clash with app routes are reserved and refused, such as `api`, `login`, `dashboard` and `admin`.
@@ -381,6 +382,26 @@ One uploaded photo.
 
 The `photoId` is created by the server before upload, when it issues the signed URLs, so the object key and the document share one ID.
 
+### files
+
+One uploaded file (a receipt now, photos later) and where it is in the upload. The bytes live in storage; this document tracks them.
+
+| Field | Type | Req | Rules |
+| --- | --- | --- | --- |
+| `weddingId` | ObjectId | Yes | Refers to `weddings` |
+| `purpose` | String | Yes | `receipt` now. `photo` is reserved for Phase 8 |
+| `objectKey` | String | Yes | Unique. `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>`. The extension comes from `contentType`, never from the file name |
+| `contentType` | String | Yes | `image/jpeg`, `image/png` or `image/webp` for a receipt |
+| `sizeBytes` | Int | Yes | The declared size at first, replaced by the size storage reports when the upload is confirmed. 1 byte to 5 MB |
+| `status` | String | Yes | `pending` (link issued, not yet confirmed) or `ready` |
+| `uploadedBy` | ObjectId | Yes | Refers to `users` |
+| `originalName` | String | No | For display only: cleaned of control characters and path parts, up to 120 characters. Never used in a key |
+| `confirmedAt` | Date | No | Set when the status becomes `ready` |
+| `deleteFailedAt` | Date | No | Set when a delete of the file starts. A file with it can't be confirmed or downloaded. If the delete doesn't finish (storage refused), the cleanup retries it |
+| `createdAt` | Date | Yes | Set by the server. Pending files older than 1 hour are removed by the cleanup |
+
+A `files` document is created as `pending` when the upload link is issued, and counts against the storage cap from then on. The cap is checked before the record is created and again after, so a burst of requests can't pass it together. Confirming checks the object in storage and adds its size to `weddings.storageUsedBytes`. See "Cleaning up abandoned uploads" under Data lifecycle.
+
 ## System collections
 
 ### rateLimits
@@ -399,6 +420,7 @@ One document per counted action: a login attempt, an RSVP save, an upload reques
 | `forgot:<email>` | Password reset requests | 3 | 1 hour |
 | `rsvp:<guestId>` | RSVP saves | 20 | 1 hour |
 | `upload:<qrCodeId>:<ip>` | Upload URL requests | 10 | 10 minutes |
+| `upload-url:<userId>` | Upload links requested by a member through `/api/files/upload-url` | 30 | 1 hour |
 | `test-email:<weddingId>` | Test emails sent from the Invitations page | 10 | 1 hour |
 | `invite-miss:ip:<ip>` | Guest-link lookups with an unknown or regenerated token (only misses count) | 20 | 15 minutes |
 | `email:daily` | Every email the app sends: invitations, reminders, member invites, password resets | `EMAIL_DAILY_CAP` (90 with SMTP, 450 with the Gmail fallback) | 24 hours |
@@ -448,6 +470,9 @@ Every index below is declared in its Mongoose schema and created when the app st
 | `qrCodes` | `{ tokenHash: 1 }` | unique | Opening the upload page |
 | `qrCodes` | `{ weddingId: 1 }` |  | QR code list |
 | `photos` | `{ weddingId: 1, hidden: 1, eventId: 1, createdAt: -1 }` |  | Gallery by event, newest first |
+| `files` | `{ weddingId: 1, _id: 1 }` |  | Every file query, always scoped to a wedding |
+| `files` | `{ objectKey: 1 }` | unique | One record per object |
+| `files` | `{ status: 1, createdAt: 1 }` |  | Finding abandoned pending uploads |
 | `rateLimits` | `{ key: 1, createdAt: 1 }` |  | Counting actions in a window |
 | `rateLimits` | `{ expiresAt: 1 }` | TTL, `expireAfterSeconds: 0` | Deleting old records |
 
@@ -545,12 +570,12 @@ MongoDB doesn't enforce references between collections, so the app keeps them co
 
 | When this is deleted | The app also |
 | --- | --- |
-| A wedding | Deletes every document with its `weddingId` in all 12 wedding collections, deletes every stored object under `<prefix>/weddings/<weddingId>/`, and sets its members' memberships to `removed`. Entries it published to `sharedVendors` stay, since other weddings may use them |
+| A wedding | Deletes every stored object under `<prefix>/weddings/<weddingId>/` first (only when the wedding has files), then every document with its `weddingId` in all 13 wedding collections, and sets its members' memberships to `removed`. Entries it published to `sharedVendors` stay, since other weddings may use them |
 | An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos keep their place, with `eventId` cleared |
 | A guest | Deletes their `rsvps`, and clears `guestId` on their gifts. The gift's `giverName` stays |
 | A vendor | Clears `vendorId` on its expenses. The expenses themselves stay, since the money was spent |
 | A photo | Deletes the full image and thumbnail from storage, and lowers `weddings.storageUsedBytes` |
-| A receipt, or an expense with one | Deletes the file from storage, and lowers `weddings.storageUsedBytes` |
+| A file (a receipt, or an expense with one) | Deletes the object from storage, then its `files` document, and lowers `weddings.storageUsedBytes` if it was `ready`. If storage fails, the document stays marked for a retry |
 | A member (set to `removed`) | Leaves their tasks assigned to them, so the task list shows a removed member who needs reassigning. Records they created keep `createdBy` |
 
 Deleting an event shows a confirmation with what it touches, such as "Removes 120 RSVPs and 1 QR code".
@@ -562,13 +587,17 @@ Atlas clusters, the free one included, support multi-document transactions. The 
 - **Accepting a member invite:** create or find the user, create the membership, and mark the invite accepted.
 - **Changing or removing an Admin:** count active Admins and update the membership in one transaction, so two Admins demoting each other at once can't leave the wedding with none.
 - **Deleting an event:** all the clean-up writes above.
-- **Deleting a wedding:** all database deletes in one transaction. The stored files are deleted after it commits. If that step fails, the leftover keys are logged for a retry, since files with no record are harmless.
+- **Deleting a wedding:** the stored files are deleted first (the whole `<prefix>/weddings/<weddingId>/` folder, so objects with no record go too). If storage fails, the delete stops with `STORAGE_UNAVAILABLE` and nothing else is touched, so it can be retried. Then all database deletes run in one transaction. If that transaction fails, the wedding still exists with receipts that no longer open, and running the delete again finishes it.
 
 Everything else is a single write and needs no transaction.
 
+### Cleaning up abandoned uploads
+
+A browser can ask for an upload link and never finish. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then.
+
 ### Keeping counters correct
 
-`weddings.storageUsedBytes` is updated with `$inc` in the same step as each photo or receipt is added or removed. A script, `npm run db:recount-storage`, recalculates it from `photos` and `expenses` in case it ever drifts.
+`weddings.storageUsedBytes` is updated with `$inc` in the same step as each photo or receipt is added or removed. A script, `npm run db:recount-storage`, recalculates it from `photos` and `ready` `files` in case it ever drifts.
 
 ### Common mistakes to avoid
 

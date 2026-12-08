@@ -2,6 +2,9 @@ import "server-only";
 import { connectDb, inTransaction, isDuplicateKey } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
+import { weddingKeyPrefix } from "@/lib/env";
+import { deletePrefix, storageConfigured } from "@/lib/storage";
+import { FileRecord } from "@/modules/files/model";
 import { encryptToken, generateToken, hashToken } from "@/lib/tokens";
 import { Event } from "@/modules/events/model";
 import { Guest } from "@/modules/guests/model";
@@ -198,6 +201,17 @@ export async function checkSlug(weddingId: string, slug: string): Promise<SlugCh
 export async function deleteWedding(weddingId: string, confirmSlug: string): Promise<void> {
   await connectDb();
   const wid = toObjectId(weddingId);
+  // Stored files go first, including any object that has no record (a late upload). If storage
+  // fails, nothing else is touched and the delete can be retried. Storage is skipped only when
+  // it isn't set up and the wedding has no file records (so the app works without B2 settings).
+  const current = await Wedding.findById(wid).select("slug").lean();
+  if (!current) throw new ApiError("NOT_FOUND");
+  if (
+    current.slug === confirmSlug &&
+    (storageConfigured() || (await FileRecord.exists({ weddingId: wid })))
+  ) {
+    await deletePrefix(weddingKeyPrefix(String(wid)));
+  }
   await inTransaction(async (session) => {
     const wedding = await Wedding.findById(wid).select("slug").session(session).lean();
     if (!wedding) throw new ApiError("NOT_FOUND");
@@ -214,6 +228,7 @@ export async function deleteWedding(weddingId: string, confirmSlug: string): Pro
     await Task.deleteMany({ weddingId: wid }, { session });
     await Expense.deleteMany({ weddingId: wid }, { session });
     await Gift.deleteMany({ weddingId: wid }, { session });
+    await FileRecord.deleteMany({ weddingId: wid }, { session });
     await MemberInvite.deleteMany({ weddingId: wid }, { session });
     await Membership.updateMany(
       { weddingId: wid, status: "active" },

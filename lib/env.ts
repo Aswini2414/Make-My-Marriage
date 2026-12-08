@@ -119,6 +119,19 @@ export function storageKeyPrefix(): string {
   }).STORAGE_KEY_PREFIX;
 }
 
+const DEFAULT_WEDDING_CAP_BYTES = 2 * 1024 ** 3;
+
+/** The most file bytes one wedding may hold: STORAGE_WEDDING_CAP_BYTES, else 2 GiB. */
+export function storageCapBytes(): number {
+  return parse(
+    z.object({
+      STORAGE_WEDDING_CAP_BYTES: z.coerce.number().int().min(1).default(DEFAULT_WEDDING_CAP_BYTES),
+    }),
+    "storage",
+    nonEmptyEnv(),
+  ).STORAGE_WEDDING_CAP_BYTES;
+}
+
 const keyPart = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const keyExt = z.string().regex(/^[a-z0-9]{1,8}$/);
 

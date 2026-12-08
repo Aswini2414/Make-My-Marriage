@@ -60,6 +60,7 @@ For Member and Admin routes, the wedding always comes from the session, never fr
 | 413 | Too large, such as an upload over the size limit |
 | 429 | Rate limit reached. The `Retry-After` header gives seconds to wait |
 | 500 | Server error. The body never includes details of the failure |
+| 503 | A service the request needs, such as email or file storage, is unavailable |
 
 ### Error shape
 
@@ -221,7 +222,7 @@ Any of these fields can be sent:
 
 - Returns `{ "wedding": { … } }`.
 - 409 `SLUG_TAKEN` if the address is used by another wedding. 400 `SLUG_RESERVED` for reserved words such as `api` or `dashboard`.
-- `coverPhotoKey` must be a key issued for this wedding by `POST /api/files/upload-url`.
+- `coverPhotoKey` (cover photos are not built yet; it will use the files endpoints when they are).
 - 400 `VALIDATION_FAILED` if `weddingDate` is more than 2 years back or 10 years ahead, if a name has control characters, or if `rsvpCutoffDate` is after `weddingDate` (checked against the saved value when only one is sent).
 
 ### GET /api/wedding/slug-available
@@ -704,7 +705,10 @@ All Money endpoints need **Member** access.
 | DELETE | `/api/gifts/:id` | Delete a gift |
 | GET | `/api/gifts/summary` | Total cash, gift count and return gifts pending |
 | GET | `/api/gifts/export` | Download the gift list as an Excel file |
-| POST | `/api/files/upload-url` | Signed upload URL for a receipt or the cover photo |
+| POST | `/api/files/upload-url` | Signed upload URL for a receipt |
+| POST | `/api/files/:id/confirm` | Check the upload arrived and mark the file ready |
+| GET | `/api/files/:id/download-url` | Signed view link for a ready file |
+| DELETE | `/api/files/:id` | Delete a file from storage and its record |
 
 ### The expense object
 
@@ -819,24 +823,54 @@ At most 5,000 rows: more is a 400 `VALIDATION_FAILED` (`fields.filters`) asking 
 
 `returnGiftsDone` and `returnGiftsPending` count only gifts with a return gift written down, so they add up to the gifts that have one, not to `giftCount`.
 
-### POST /api/files/upload-url
+### Files (receipts now, photos later)
+
+All file endpoints need **Admin or Manager** access and are scoped to the member's wedding. A file in another wedding answers 404 `NOT_FOUND`, the same as a file that doesn't exist. Files go straight from the browser to storage in three steps: ask for an upload link, `PUT` the file, then confirm.
+
+#### POST /api/files/upload-url
 
 ```json
 // Request
-{ "purpose": "receipt", "contentType": "image/jpeg", "sizeBytes": 850000 }
+{ "purpose": "receipt", "contentType": "image/jpeg", "sizeBytes": 850000, "fileName": "bill.jpg" }
 
-// 200 Response
-{ "key": "<prefix>/weddings/…/receipts/….jpg", "uploadUrl": "https://…backblazeb2.com/…", "expiresIn": 600 }
+// 201 Response
+{ "fileId": "…", "uploadUrl": "https://…backblazeb2.com/…",
+  "headers": { "Content-Type": "image/jpeg" }, "expiresInSeconds": 300 }
 ```
 
 | `purpose` | Allowed types | Size limit |
 | --- | --- | --- |
-| `receipt` | JPEG, PNG, WebP, PDF | 5 MB |
-| `cover` | JPEG, PNG, WebP | 5 MB |
+| `receipt` | JPEG, PNG, WebP | 5 MB |
 
-- The browser uploads with `PUT` to `uploadUrl`, sending the same `Content-Type`, within 10 minutes.
-- The key is then saved on the expense, or on the wedding as `coverPhotoKey`.
-- 413 `FILE_TOO_LARGE` over the limit. 400 `FILE_TYPE_NOT_ALLOWED` for other types. 409 `STORAGE_FULL` if the wedding has reached its storage cap.
+- Other purposes (`photo` comes with guest uploads in Phase 8, a cover photo later) answer 400 `VALIDATION_FAILED`.
+- `fileName` is for display only. It is cleaned and cut to 120 characters, and never becomes part of the stored key. The key is `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>`, with the extension chosen from the content type.
+- The server records the file as `pending`. The browser sends `PUT` to `uploadUrl` with exactly the returned `headers`, within 5 minutes, then calls confirm.
+- 413 `FILE_TOO_LARGE` over the limit. A size of 0 or less is 400 `VALIDATION_FAILED`. 400 `FILE_TYPE_NOT_ALLOWED` for other types. 409 `STORAGE_FULL` if this file would take the wedding over its storage cap (2 GiB unless `STORAGE_WEDDING_CAP_BYTES` says otherwise), counting ready and pending files. 429 `RATE_LIMITED` after 30 requests an hour per user. 503 `STORAGE_UNAVAILABLE` if storage can't be reached.
+
+#### POST /api/files/:id/confirm
+
+No body. The server checks the object exists in storage, that its size equals the declared size and that its content type matches, then marks the file `ready` and adds its size to `weddings.storageUsedBytes`.
+
+```json
+// 200 Response
+{ "file": { "id": "…", "purpose": "receipt", "contentType": "image/jpeg", "sizeBytes": 850000,
+            "status": "ready", "originalName": "bill.jpg" } }
+```
+
+- Confirming a file that is already `ready` returns the same answer and changes nothing.
+- 400 `FILE_NOT_UPLOADED` if the object is missing or doesn't match. A wrong object is deleted, and the pending record stays until the cleanup removes it after an hour (the upload link may still be valid for a few minutes). The browser asks for a new upload link.
+
+#### GET /api/files/:id/download-url
+
+```json
+{ "url": "https://…", "expiresInSeconds": 600 }
+```
+
+Only for a `ready` file in this wedding. A pending file answers 404.
+
+#### DELETE /api/files/:id
+
+Deletes the object from storage, then the record, and lowers `weddings.storageUsedBytes`. 204. If storage can't delete the object, the record stays (marked to retry) and the answer is 503 `STORAGE_UNAVAILABLE`.
 
 ## Vendors
 
@@ -1327,6 +1361,8 @@ Every error code the API returns, grouped by area. The UI matches on `code`, and
 | --- | --- | --- |
 | `FILE_TOO_LARGE` | 413 | A file over its size limit |
 | `FILE_TYPE_NOT_ALLOWED` | 400 | A file type that isn't allowed for its purpose |
+| `FILE_NOT_UPLOADED` | 400 | Confirming a file that isn't in storage, or whose size or type doesn't match what was declared |
+| `STORAGE_UNAVAILABLE` | 503 | Storage can't be reached or refused the request. The message never names the bucket, a key or a setting |
 | `STORAGE_FULL` | 409 | The wedding has reached its storage cap |
 | `QR_EXISTS_FOR_EVENT` | 409 | Creating a second QR code for one event |
 | `UPLOADS_OFF` | 403 | Uploading through a switched-off QR code |

@@ -6,6 +6,7 @@ import "server-only";
 import "@/lib/rate-limit";
 import "@/modules/auth/model";
 import "@/modules/events/model";
+import "@/modules/files/model";
 import "@/modules/guests/model";
 import "@/modules/invitations/model";
 import "@/modules/members/model";

@@ -105,7 +105,7 @@ make-my-marriage/
 ├── lib/
 │   ├── db.ts                   cached MongoDB connection
 │   ├── access.ts               membership and Admin checks
-│   ├── storage.ts              signed upload and view URLs (S3-compatible storage)
+│   ├── storage.ts              signed upload and download URLs, head and delete (S3-compatible storage)
 │   ├── mailer.ts               Nodemailer with any SMTP provider (settings in lib/env.ts), pacing and the daily cap
 │   └── tokens.ts               random tokens for invites, RSVP, QR
 ├── proxy.ts                    redirects to login without a valid session (Next.js 16 name for middleware.ts)
@@ -234,7 +234,10 @@ Each of these modules has the usual list, create, read, update and delete routes
 | GET | `/api/photos` | Member | All photos, including hidden ones |
 | PATCH, DELETE | `/api/photos/:id` | Member | Hide or delete a photo |
 | GET | `/api/photos/download-links` | Member | Signed links for all photos. The browser downloads them and builds the zip, so no request runs too long |
-| POST | `/api/files/upload-url` | Member | Signed upload URL for a receipt or the cover photo, chosen by `purpose` |
+| POST | `/api/files/upload-url` | Admin, Manager | Signed upload URL for a receipt, and a pending `files` record |
+| POST | `/api/files/:id/confirm` | Admin, Manager | Checks the upload in storage and marks the file ready |
+| GET | `/api/files/:id/download-url` | Admin, Manager | Signed view link for a ready file |
+| DELETE | `/api/files/:id` | Admin, Manager | Deletes the object and the record |
 
 ### Guest-facing routes
 
@@ -347,10 +350,10 @@ Each email is built from one English template. It includes the couple's names, t
 
 ### Receipts in Money
 
-1. While adding an expense, the member attaches a receipt photo or PDF.
-2. The browser compresses images and calls `POST /api/files/upload-url` with `purpose: "receipt"` for a signed upload URL.
-3. The browser uploads straight to storage, then saves the expense with the `receiptKey`.
-4. Opening the expense requests a signed view URL, so receipts are only ever visible to members.
+1. While adding an expense, the member attaches a receipt photo (JPEG, PNG or WebP, up to 5 MB).
+2. The browser calls `POST /api/files/upload-url` with `purpose: "receipt"`, the content type, the size and the file name. The server checks the type, size, the wedding's storage cap and a rate limit, saves a `pending` `files` record and returns a signed upload URL valid for 5 minutes.
+3. The browser uploads straight to storage with `PUT`, then calls `POST /api/files/:id/confirm`. The server checks the object's size and type against what was declared and marks the file `ready`. A wrong object is deleted and the browser asks for a new link; the pending record is removed later by the cleanup.
+4. Opening the expense requests a signed view URL (`GET /api/files/:id/download-url`, valid 10 minutes), so receipts are only ever visible to members.
 
 ### Adding a member
 
@@ -383,6 +386,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 | `APP_URL` | The app's base address, used in email links |
 | `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Storage access. Server-side only, checked only when the files area is used |
 | `STORAGE_KEY_PREFIX` | Optional first part of every object key. Default `local` outside production, `prod` in production |
+| `STORAGE_WEDDING_CAP_BYTES` | Optional. Per-wedding storage cap in bytes. Default 2 GiB (2147483648) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS` | The sending account (Resend: `smtp.resend.com`, `465`, `resend`, an API key, `invitations@makemymarriage.cyou`) |
 | `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO` | Optional From name and Reply-To address |
 | `EMAIL_DAILY_CAP` | Daily send stop for every email the app sends, shared by all weddings. Default `90` with SMTP, `450` with Gmail. Keep it below the provider's own limit |
@@ -411,7 +415,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 | --- | --- | --- |
 | Email sending | Resend free: about 100 a day, about 3,000 a month, and a low rate per second. Gmail: about 500 a day | The daily cap stays below the daily limit, sends are spaced to 2 a second, a rate-limit reply pauses the send, and batched sending resumes later. The monthly total is not counted |
 | Vercel request body | About 4.5 MB | Files upload straight to storage, never through the app |
-| Free storage | 10 GB across all weddings | Browser compression, and a per-wedding cap such as 2 GB, tracked through `photos.sizeBytes` |
+| Free storage | 10 GB across all weddings | Browser compression, and a per-wedding cap of 2 GiB, tracked through `weddings.storageUsedBytes` |
 | Atlas free cluster | 512 MB | Only text data in MongoDB. Files stay in storage |
 
 ### Monitoring and backups

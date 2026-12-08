@@ -37,6 +37,7 @@ export const config = {
     "/forgot-password",
     "/onboarding",
     "/dashboard/:path*",
+    "/dev/storage-test",
     "/events/:path*",
     "/guests/:path*",
     "/invitations/:path*",
