@@ -148,10 +148,10 @@ MongoDB stores everything except files. Every collection except `users`, `passwo
 | `guests` | weddingId, name, phone, email, relation, household, eventIds, inviteTokenHash | One personal invitation link per guest |
 | `rsvps` | weddingId, guestId, eventId, attending, headcount, respondedAt | One document per guest per event |
 | `invitationSends` | weddingId, kind (invite or reminder), eventIds, guestIds, sentCount, failedGuestIds, status, startedBy | Tracks batched sending and progress |
-| `expenses` | weddingId, amountPaise, date, category, eventId, vendorId, paidBy, mode, note, receiptFileId | `eventId` and `vendorId` are optional |
+| `expenses` | weddingId, amountPaise, date, category, eventId, vendorId, vendorName, paidBy, mode, note, receiptFileId | `eventId` and `vendorId` are optional; `vendorName` is the copy kept when the vendor is deleted |
 | `gifts` | weddingId, giverName, guestId, cashPaise, itemDescription, eventId, returnGift, returnGiftDone, note | Either cash or an item, or both |
-| `vendors` | weddingId, name, category, city, contactPerson, phone, email, mapsLink, websiteLink, status, quote, notes, eventIds, sharedVendorId | Private to the wedding |
-| `sharedVendors` | name, category, city, phone, mapsLink, websiteLink, addedByWeddingId | The community directory. Business details only, no `weddingId` filter on reads |
+| `vendors` | weddingId, name, category, city, contactPerson, phone, email, mapsLink, websiteLink, status, quotePaise, quoteNote, notes, eventIds, sharedWithCommunity, sharedVendorId | Private to the wedding |
+| `sharedVendors` | name, category, city, phone, mapsLink, websiteLink, useCount, hidden, matchKey, addedByWeddingId, reportedByWeddingIds | The community directory. Business details only, no `weddingId` filter on reads. The last three fields are internal and never returned |
 | `tasks` | weddingId, title, assigneeId, dueDate, eventId, status (todo or done), note, completedAt |  |
 | `qrCodes` | weddingId, eventId, tokenHash, uploadsEnabled | `eventId` is empty for the whole-wedding QR code |
 | `photos` | weddingId, eventId, key, thumbKey, uploaderName, hidden, sizeBytes | `sizeBytes` tracks storage use per wedding |
@@ -217,8 +217,8 @@ Each of these modules has the usual list, create, read, update and delete routes
 | Guests | `/api/guests`, `/api/guests/:id` | `POST /api/guests/import` checks and saves a CSV or Excel upload |
 | Expenses | `/api/expenses`, `/api/expenses/:id` | `GET /api/expenses/summary`, `GET /api/expenses/export` |
 | Gifts | `/api/gifts`, `/api/gifts/:id` | `GET /api/gifts/summary`, `GET /api/gifts/export` |
-| Vendors | `/api/vendors`, `/api/vendors/:id` | `POST /api/vendors/:id/share` publishes to the directory |
-| Shared vendors | `GET /api/shared-vendors` | Filter by `category` and `city` |
+| Vendors | `/api/vendors`, `/api/vendors/:id` | `POST /api/vendors/:id/share` publishes to the directory; `GET /api/vendors/summary`, `/options`, `/maps-search-link`, `/export` |
+| Shared vendors | `GET /api/shared-vendors` | Filter by `category` and `city`; `POST /api/shared-vendors/:id/add` copies one, `POST /api/shared-vendors/:id/report` reports one |
 | Tasks | `/api/tasks`, `/api/tasks/:id` | `POST /api/tasks/:id/done`, `POST /api/tasks/:id/reopen` |
 | Dashboard | `GET /api/dashboard` | One call returns countdown, upcoming events, RSVP counts, total spent, task summary and pending invites |
 

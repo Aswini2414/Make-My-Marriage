@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 8, 2026 (Phase 5, step 5D: receipt photos and Total spent) · **Branch:** `dev` · **Last feature commit:** Phase 5, step 5D server, the files API (see `git log`)
+**Last updated:** Dec 9, 2026 (Phase 6, step 6A: the Vendors backend) · **Branch:** `dev` · **Last feature commit:** Phase 6, step 6A, the Vendors backend (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -15,14 +15,25 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | 🟡 Built (5A–5D); done once checked in the browser with a real photo |
-| 6. Vendors | ⬜ Not started |
+| 6. Vendors | 🟡 In progress (6A backend done; 6B My vendors page and 6C directory UI next) |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** check Phase 5 in the browser with real photos (the bucket has only been tried through `/dev/storage-test` and fakes for receipts), then Phase **6: Vendors**. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** check Phase 5 in the browser with real photos (the bucket has only been tried through `/dev/storage-test` and fakes for receipts), then Phase 6 step **6B: the My vendors page** (the 6A API is ready; see the shapes in `modules/vendors/types.ts`). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 6, step 6A: the Vendors backend (no UI)
+
+- Models `Vendor` (per wedding) and `SharedVendor` (community directory, business details only), registered in `lib/models.ts`. Zod rules in `modules/vendors/schema.ts` (browser-safe, for the 6B pages): https-only links with no credentials, port or IP host; `mapsLink` must be a Google Maps address; phone normalised to `+91 98480 12345`; city title-cased; quote `quotePaise` (1 paisa to ₹100 crore) plus `quoteNote` (200 characters).
+- API, Admin and Manager only, wedding scoped: `GET/POST /api/vendors`, `GET /api/vendors/summary|options|export|maps-search-link`, `GET/PATCH/DELETE /api/vendors/:id`, `POST /api/vendors/:id/share`, `GET /api/shared-vendors` (+ `/cities`), `POST /api/shared-vendors/:id/add` and `/report`. Shapes: `modules/vendors/types.ts`. Rate limits per member: share 20/hour, add 60/hour, report 10/hour.
+- Sharing (`modules/vendors/share.ts`, `directory.ts`): publish, refresh, unshare, one entry per business (unique `matchKey`, plus phone match), only the publishing wedding refreshes it, the last sharer leaving removes it. Three different weddings reporting hides an entry. Directory responses go through one explicit pick (`toSharedItem`): no wedding id, user data, reports or match key.
+- Money: `refuseVendor` replaced by `linkVendor` (the vendor must belong to the wedding); expenses carry `vendorId` and `vendorName`; deleting a vendor keeps its expenses with a name copy; expense filter `?vendorId=`; Vendor column in the expense export. The dashboard is unchanged.
+- Cascades: deleting an event removes it from vendors (the delete-impact count is real); `deleteWedding` removes the wedding's vendors and directory contribution.
+- Excel export of My vendors (formula-injection safe, no notes column, no totals row).
+- Seed data for `db:seed` (`scripts/seed-data/vendors.ts`, development database only): 12 vendors for Radha and Krishna (some linked to events and sample expenses, 3 shared) and 12 directory entries across Hyderabad, Vijayawada, Bengaluru and Chennai. **The seed was not run**; run `npm run db:seed` yourself (an already-seeded wedding gets the vendors added).
+- Tests: `tests/modules/vendors.test.ts` (26 tests); the money vendor-refusal test and the expense export header were updated.
 
 ### Phase 5, step 5D: receipt photos and the dashboard's Total spent
 
@@ -35,6 +46,7 @@ This file tracks how far the build has got. It is a progress log, not a design d
 - Tests: `tests/modules/receipts.test.ts`, `tests/money/receipt-components.test.tsx`, `tests/lib/image-compress.test.ts` (no network). Checked in Chrome at 1280 and 390 wide with fake storage: a 7.4 MB sideways photo went up upright at 1200×1600 and 260 KB.
 - Before production: `npm run db:indexes`.
 - **End-to-end test against the real bucket (Dec 8)**, with a throwaway wedding, found and fixed: (1) a removed receipt, and every file of a deleted wedding, stayed in the bucket as a hidden old version; `lib/storage.ts` now deletes all versions; (2) the dashboard showed the old total after the browser's Back button (`components/dashboard/RefreshAfterBack.tsx`); (3) the expense panel footer wrapped badly on narrow phones; (4) the CSP fallback storage host was invalid. Not tried: a real phone camera, HEIC from a real iPhone, and Safari.
+- **Photo upload blocked from `https://www.makemymarriage.cyou` (Dec 9):** the bucket's CORS rule lists only `https://makemymarriage.cyou` and `http://localhost:3000` (checked with a pre-flight request: the `www` address and other local ports get 403). The app does not change CORS; the `www` origin has to be added in Backblaze (or `www` redirected to the main address). The upload message now names `http://localhost:3000` when the page is on any other local address.
 - Noted, unchanged: upload links are limited to 30 per member per hour, so someone entering a large pile of old receipts will be asked to wait.
 - **Code-review fixes:** a released receipt is marked for deletion in the same transaction as the expense update or delete, so a stopped function cannot strand it; Save waits when a replacement photo failed (it would have deleted the old one and attached nothing); the browser no longer deletes the record of an unfinished upload (storage could still write the object, with nothing left to find it), so those count against the cap until the 1-hour cleanup; a receipt id sent in capitals counts as unchanged.
 
@@ -449,7 +461,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-Phases 6–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
+Phase 6 steps 6B and 6C (the Vendors pages), and phases 7–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
 
 ## Decisions made during the build
 
@@ -457,6 +469,11 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 9, 2026 | Phase 6A, code-review fixes: when an entry is taken back, copies other weddings made keep their vendor but lose `sharedVendorId`; a phone match needs the same category and city too (a phone alone no longer links two businesses); a report from the publishing or a sharing wedding is accepted but not counted; editing an expense with its unchanged `vendorId` no longer writes to the vendor or drops the saved name; the seed upserts entries for the sample vendors, so it can be re-run. |
+| Dec 9, 2026 | Phase 6A, asked and approved: the quote is `quotePaise` (optional) plus `quoteNote` (up to 200 characters), replacing the documented free-text `quote`. |
+| Dec 9, 2026 | Phase 6A, docs won over the brief: the vendor list is not paginated (it returns everything, capped at 500 vendors per wedding); the field is `sharedWithCommunity` (not `share` or `isShared`); the directory is deduped by phone or by name and city; browsing is sorted by `useCount`, with category and city required; the gift export is unchanged because gifts have no vendor. |
+| Dec 9, 2026 | Phase 6A, added to the docs (api-design, database-design, system-design): category stored values (the documented 13, labels in code, unknown gives 400 `UNKNOWN_CATEGORY`); cities title-cased; `GET /api/vendors/summary`, `/options`, `/export`; `POST /api/shared-vendors/:id/report` (3 different weddings hide an entry; stored as `reportedByWeddingIds`, never returned); `expenses.vendorName`; `sharedVendors.matchKey`; rate limits. |
+| Dec 9, 2026 | Phase 6A, my calls: `mapsLink` accepts only Google Maps hosts and `websiteLink` any https address; only the wedding that published an entry refreshes it; when the owner stops sharing and another wedding still shares it, ownership moves to that wedding; publishing needs a phone or a maps link (`SHARE_NEEDS_CONTACT`); a vendor copied from the directory is not shared by the copying wedding. |
 | Dec 8, 2026 | Phase 5D, approved: the files module changed to close two gaps (an attached receipt could be deleted through the files API, and a confirmed upload never saved was never cleaned): `attachedAt`, `FILE_IN_USE`, one file per expense, 24-hour cleanup. The dashboard card shows the design's "Last added" line; its footer "All 14 expense categories updated" is filler and is not built. My calls: our own compression helper instead of `browser-image-compression`; Save waits while a photo is uploading (Remove photo saves without it); the empty card says ₹0 as asked (the design shows a dash). |
 | Dec 8, 2026 | Phase 5D server, approved: **your brief overrides the earlier api-design text for receipts**: images only (PDF dropped), a 5-minute upload link and a 10-minute view link (was 10 minutes and 1 hour), the response is `{ fileId, uploadUrl, headers, expiresInSeconds }` and an expense will point at a file id (not a `receiptKey`); the docs were updated first. A `files` collection was added (docs said "never in MongoDB" about the bytes). Per-wedding cap 2 GiB, overridable with `STORAGE_WEDDING_CAP_BYTES`. `purpose` `cover` is not built. My calls: `HEAD` 404 counts as a missing object only for `NotFound`/`NoSuchKey`, so a missing bucket is an error; the wedding delete removes objects before the records so a storage failure leaves everything intact; a delete first marks the file (`deleteFailedAt`), which stops a confirm or download and lets the cleanup finish the job; the counter is lowered only by the record actually removed. After the 7-finding review: a missing object on confirm leaves the pending record (a late PUT can still land), the cap is re-checked after the record is created, and the wedding delete always clears the folder when storage is configured. |
 | Dec 7, 2026 | Phase 5C, approved: a return gift is pending or done only when one is written down (was: every gift not marked done), so the cards, the Pending filter and the table agree; `type` filter and `count` added to the gifts list. My calls: the Expenses/Gifts toggle is white with a lilac selected tab on both tabs; Money search boxes are 48px; the list engine is shared (`useFilteredList`) instead of copied; "Mark return gift as given" saves the whole form; a gift with both cash and an item opens as Cash and keeps its item until Item is chosen. |
@@ -519,6 +536,8 @@ Approved changes or choices not obvious from the design docs. Newest first.
 | Nov 11, 2026 | Guests page: the "Replied" filter is hidden until Phase 4 (the API parameter stays). The page size is 25 and page numbers are kept in the address bar. The "Possible duplicate" tag and the stat cards needed two small backend additions (`duplicate` on list rows, `GET /api/guests/summary`). Import review counts a possible duplicate as its own group (Ready + Need fixing + Possible duplicates = all rows), and "Skip possible duplicates" is on by default. The import's "Done" step is a third step added to the Stitch two-step design. Example sample wording uses no sides ("Reddy family", not "Friends (Bride)"). |
 
 ## Known issues and notes
+
+- **Shared vendor directory (6A):** three different weddings can hide a legitimate listing by reporting it (the platform owner un-hides it by hand in the database); a wedding that edits a shared listing it does not own is re-published as its own entry, not blocked; copies of an entry the platform owner deletes by hand keep a dangling `sharedVendorId` (harmless: it only stops "already in your list" from showing).
 
 - **`npm audit` still lists `uuid` (moderate), through `exceljs`.** The advisory is about the v3, v5 and v6 functions with a caller's buffer; `exceljs` calls only v4, so it is not reachable here. The offered fix downgrades `exceljs` and is not taken.
 

@@ -721,6 +721,7 @@ All Money endpoints need **Member** access.
   "description": "Stage flowers advance",
   "eventId": "…",
   "vendorId": "…",
+  "vendorName": "Lens & Light Studio",
   "paidBy": "Ravi's father",
   "mode": "upi",
   "note": "Balance due on the day",
@@ -739,7 +740,7 @@ All Money endpoints need **Member** access.
 - `date` is a real day from 5 years back to 10 ahead.
 - `category` is one of `venue`, `catering`, `decoration`, `photography_video`, `clothing`, `jewellery`, `makeup_mehendi`, `music_entertainment`, `invitations_printing`, `gifts_return_gifts`, `priest_rituals`, `travel`, `other`. `mode` is `cash`, `upi`, `card` or `bank_transfer`.
 - Deleting an expense deletes its receipt file too. If storage fails, the expense is still deleted and the file is kept marked for the cleanup.
-- Until vendors are built (Phase 6), any `vendorId` in a create or update is a 400 on `vendorId`.
+- A `vendorId` must be one of this wedding's vendors, otherwise it is a 400 on `vendorId`. `vendorName` is added when there is a vendor: the vendor's current name while it exists, and the name it had when it was deleted after that (the expense then has no `vendorId`). `null` clears the vendor. The Excel export has a `Vendor` column.
 - An `eventId` that is not this wedding's is a 400 on `eventId`.
 - Text fields refuse control characters, U+FFFE, U+FFFF and half of an emoji (400): an Excel file cannot hold them. Search text (`q`, and `household` on the guest list) refuses only a null byte, which the database cannot search for, so a stored value can always be filtered on; the pages clean their address-bar search text before asking. A cursor that does not hold a real position (for expenses, a real `YYYY-MM-DD`) is a 400 on `cursor`. An expense or gift is saved together with a write to its wedding, so one saved while the wedding is deleted is removed with it or answers 404.
 
@@ -879,20 +880,24 @@ Deletes the object from storage, then the record, and lowers `weddings.storageUs
 
 ## Vendors
 
-All vendor endpoints need **Member** access.
+All vendor endpoints need **Member** access (Admin or Manager). Guests never see them, and no public route touches them.
 
 | Method | Path | Does |
 | --- | --- | --- |
-| GET | `/api/vendors` | The wedding's vendors, with total paid to each |
+| GET | `/api/vendors` | The wedding's vendors, with total paid to each, a count and counts per status |
 | POST | `/api/vendors` | Add a vendor |
-| GET | `/api/vendors/:id` | One vendor, with their linked expenses |
-| PATCH | `/api/vendors/:id` | Update a vendor or change its status |
+| GET | `/api/vendors/summary` | Vendor count, booked count, total of quotes, total paid |
+| GET | `/api/vendors/options` | The cities and categories this wedding's vendors use, for the filter dropdowns |
+| GET | `/api/vendors/maps-search-link` | A Google Maps search link for a category and city |
+| GET | `/api/vendors/export` | Download the wedding's vendors as an Excel file |
+| GET | `/api/vendors/:id` | One vendor, with its events and linked expenses |
+| PATCH | `/api/vendors/:id` | Update a vendor, change its status, or stop sharing it |
 | DELETE | `/api/vendors/:id` | Delete a vendor. Its expenses stay |
 | POST | `/api/vendors/:id/share` | Publish to the shared directory |
-| GET | `/api/vendors/maps-search-link` | A Google Maps search link for a category and city |
 | GET | `/api/shared-vendors` | Browse the shared directory, paginated |
 | GET | `/api/shared-vendors/cities` | Cities that have shared vendors, for the filter |
 | POST | `/api/shared-vendors/:id/add` | Copy a shared vendor into this wedding's list |
+| POST | `/api/shared-vendors/:id/report` | Report a directory entry as wrong or spam |
 
 ### The vendor object
 
@@ -908,40 +913,85 @@ All vendor endpoints need **Member** access.
   "mapsLink": "https://maps.app.goo.gl/…",
   "websiteLink": "https://instagram.com/…",
   "status": "booked",
-  "quote": "₹80,000 for 2 events",
+  "quotePaise": 8000000,
+  "quoteNote": "for 2 events",
   "notes": "Includes drone",
   "eventIds": ["…"],
-  "isShared": true,
-  "paidPaise": 3000000
+  "eventNames": ["Haldi", "Muhurtham"],
+  "sharedWithCommunity": true,
+  "sharedVendorId": "…",
+  "paidPaise": 3000000,
+  "leftToPayPaise": 5000000
 }
 ```
 
-- `isShared` is true when the vendor is linked to a shared directory entry.
+- `category` is one of `photography`, `videography`, `decoration`, `catering`, `bridal_makeup`, `mehendi_artist`, `venue`, `tent_house`, `priest`, `music_dj`, `invitations_printing`, `transport`, `other`. Anything else is 400 `UNKNOWN_CATEGORY`.
+- `name`, `category` and `city` are required. `city` is stored in title case, so "hyderabad" and "Hyderabad" are one city. Optional text fields are trimmed, and an empty one is the same as leaving it out (on `PATCH`, `null` or an empty value clears it).
+- `phone` is stored in the same form as a guest's (`+91 98480 12345`) and a number that can't be read is a 400 on `phone`. `email` must be a valid address.
+- `mapsLink` and `websiteLink` must be `https` URLs, with no username or password and no IP address or `localhost` as the host. `mapsLink` must also be a Google Maps address: `www.google.com/maps…`, `google.com/maps…`, `maps.google.com`, `maps.app.goo.gl` or `goo.gl/maps…`. `http:`, `javascript:`, `data:` and anything else is a 400 on that field.
+- `quotePaise` is a whole number from 1 to 100,000,000,000 (₹100 crore), optional. `quoteNote` (up to 200 characters) says what it covers, such as "for 2 events". `leftToPayPaise` is `quotePaise` minus `paidPaise`, never below 0, and appears only when there is a quote.
 - `paidPaise` is the total of expenses with this `vendorId`, worked out on read.
+- `status` is `shortlisted` (the default), `contacted`, `booked` or `rejected`.
+- `eventIds` must be events of this wedding. Another wedding's or an unknown id is a 400 on `eventIds`. `eventNames` is added on read.
+- `sharedWithCommunity` is true when this wedding has published the vendor's business details to the directory. `sharedVendorId` is set when the vendor is published, and also when it was copied from the directory (then `sharedWithCommunity` stays false).
+- A wedding keeps at most 500 vendors.
 
 ### GET /api/vendors
 
-Takes `category` and `status` filters. Returns `{ "items": [ … ] }`, grouped by the UI by category.
+| Query | Meaning |
+| --- | --- |
+| `q` | Search name, contact person and city |
+| `category`, `city`, `status` | One value each |
+
+Returns `{ "items": [ … ], "count": 12, "statusCounts": { "shortlisted": 5, "contacted": 3, "booked": 3, "rejected": 1 } }`, sorted by name. The list is not paginated. `count` is the number of vendors for the current filters. `statusCounts` follow `q`, `category` and `city` but not `status`, so the status chips keep their numbers when one is chosen.
 
 ### POST /api/vendors
 
-`name`, `category` and `city` are required. Add `"share": true` to publish to the directory at the same time. Returns `201` with `{ "vendor": { … } }`.
+Returns `201` with `{ "vendor": { … } }`. Add `"sharedWithCommunity": true` to publish the business details to the directory at the same time.
+
+### GET /api/vendors/:id
+
+Returns `{ "vendor": { … } }` with the vendor object plus `expenses`, the linked expenses newest first (at most 100: `id`, `date`, `amountPaise`, `category`, `description`, `paidBy`, `mode`), and `expenseCount`.
+
+### PATCH /api/vendors/:id
+
+Any vendor field. `"sharedWithCommunity": false` stops sharing: this wedding's contribution is removed, and the directory entry is deleted too unless another wedding has also shared the same business. `"sharedWithCommunity": true` publishes. Changing the business details of a shared vendor refreshes its directory entry, but only when this wedding published that entry first; another wedding's change to the same business never rewrites it.
+
+### DELETE /api/vendors/:id
+
+204. Its expenses stay, keep the vendor's name in `vendorName`, and lose `vendorId`. This wedding's contribution to the directory is removed as above.
+
+### GET /api/vendors/summary
+
+```json
+{ "vendorCount": 12, "bookedCount": 3, "totalQuotesPaise": 52000000, "totalPaidPaise": 9500000 }
+```
+
+`totalQuotesPaise` adds up the quotes of vendors that are not `rejected`. `totalPaidPaise` is every expense that has a vendor.
+
+### GET /api/vendors/options
+
+Returns `{ "cities": ["Hyderabad", "Vijayawada"], "categories": ["catering", "photography"] }`: only what this wedding's vendors use.
 
 ### POST /api/vendors/:id/share
 
-Publishes the business details only: name, category, city, phone and links. If a matching entry exists, by phone or by name and city, the vendor is linked to it instead of making a duplicate. Returns `{ "sharedVendorId": "…", "linkedExisting": true }`.
+Publishes the business details only: name, category, city, phone and links. Never the quote, notes, contact person, email, events or payments. If a matching entry exists, by name and city (ignoring case and spacing), or by phone in the same category and city (a renamed business; a phone number alone is not enough), the vendor is linked to it instead of making a duplicate. Returns `{ "vendor": { … }, "sharedVendorId": "…", "linkedExisting": true }`.
 
-400 `SHARE_NEEDS_CONTACT` if the vendor has neither a phone nor a maps link, since a directory entry with no way to reach it isn't useful.
+400 `SHARE_NEEDS_CONTACT` if the vendor has neither a phone nor a maps link, since a directory entry with no way to reach it isn't useful. Rate limit: 20 a user an hour.
 
 ### GET /api/vendors/maps-search-link
 
-`?category=bridal makeup&city=Visakhapatnam`. Returns:
+`?category=bridal_makeup&city=Visakhapatnam`. Returns:
 
 ```json
 { "url": "https://www.google.com/maps/search/?api=1&query=bridal%20makeup%20Visakhapatnam" }
 ```
 
-The page opens it in a new tab. Built on the server so the category wording stays consistent. No Google account or key is used.
+The page opens it in a new tab. The wording is the category's label in lower case and the city, URL-encoded; the same helper is in `modules/vendors/schema.ts` for pages that don't need to ask. No Google account, key or request is involved. 400 `UNKNOWN_CATEGORY` for a category not in the list.
+
+### GET /api/vendors/export
+
+Returns an `.xlsx` file with the same filters as the list, named `make-my-marriage-vendors-YYYY-MM-DD.xlsx`. Columns: Name, Category, City, Contact person, Phone, Email, Status, Quote (₹), Quote note, Paid so far (₹), Events, Maps link, Website link. Amounts are numbers with Indian grouping. Text goes through `xlsxCell` (so text starting with `=`, `+`, `-` or `@` can't run as a formula), and the file holds no formulas. There is no notes column. A wedding keeps at most 500 vendors, so the file is always inside the 5,000-row limit of the other exports.
 
 ### GET /api/shared-vendors
 
@@ -962,19 +1012,27 @@ The page opens it in a new tab. Built on the server so the category wording stay
 }
 ```
 
-- Sorted by `useCount`, most used first.
+- Sorted by `useCount`, most used first, then newest.
 - `inMyList` is true if this wedding already has the vendor.
-- The publishing wedding is never shown. Hidden entries aren't returned.
+- Only these fields are ever returned. The publishing wedding, who reported an entry and the internal match key never are. Hidden entries aren't returned.
+
+### GET /api/shared-vendors/cities
+
+Optional `?category=`. Returns `{ "items": ["Bengaluru", "Hyderabad"] }`, the cities that have visible entries, sorted.
 
 ### POST /api/shared-vendors/:id/add
 
-Copies the entry into this wedding's vendors with status `shortlisted`, links it with `sharedVendorId`, and raises the entry's `useCount` by 1. Returns `201` with `{ "vendor": { … } }`.
+Copies the entry into this wedding's vendors with status `shortlisted`, links it with `sharedVendorId` (`sharedWithCommunity` stays false), and raises the entry's `useCount` by 1. Returns `201` with `{ "vendor": { … } }`. Rate limit: 60 a user an hour. 404 for an unknown or hidden entry.
 
 409 `VENDOR_ALREADY_ADDED` if this wedding already has it.
 
+### POST /api/shared-vendors/:id/report
+
+Reports an entry as wrong or spam. Returns `204`. A wedding's report counts once, however often it is sent. A report from the wedding that published the entry, or that still shares it, is accepted but not counted. When 3 different weddings have reported an entry it is hidden (`hidden: true`) and stops appearing in browse. There is no screen for reviewing reports in v1. Rate limit: 10 a user an hour. 404 for an unknown entry.
+
 ### Platform owner
 
-Removing spam from the directory is done directly in the database by the platform owner in v1, by setting `hidden: true`. There's no endpoint for it, so no wedding member can do it.
+Removing spam from the directory, or showing a wrongly hidden entry again, is done directly in the database by the platform owner in v1, by setting `hidden`. There's no endpoint for it, so no wedding member can do it.
 
 ## Tasks and dashboard
 

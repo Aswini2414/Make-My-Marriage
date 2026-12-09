@@ -255,7 +255,8 @@ One line in the expense log.
 | `category` | String | Yes | One of the categories below |
 | `description` | String | No | Up to 200 characters, such as "Stage flowers advance" |
 | `eventId` | ObjectId | No | Refers to `events` |
-| `vendorId` | ObjectId | No | Refers to `vendors` |
+| `vendorId` | ObjectId | No | Refers to `vendors`. Cleared when the vendor is deleted |
+| `vendorName` | String | No | Up to 120 characters. A copy of the vendor's name, set when the vendor is deleted, so the expense stays readable (the same idea as a gift's `giverName`). While `vendorId` is set the name shown is the vendor's own |
 | `paidBy` | String | Yes | 1 to 80 characters. The person's name, typed in, since the payer may not be a member |
 | `mode` | String | Yes | `cash`, `upi`, `card` or `bank_transfer` |
 | `note` | String | No | Up to 500 characters |
@@ -292,21 +293,23 @@ A vendor in this wedding's list. Private to the wedding.
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
 | `name` | String | Yes | 1 to 120 characters |
 | `category` | String | Yes | One of the vendor categories below |
-| `city` | String | Yes | 1 to 60 characters |
+| `city` | String | Yes | 1 to 60 characters. Stored in title case so filters and directory matches agree |
 | `contactPerson` | String | No | Up to 80 characters |
-| `phone` | String | No | Up to 20 characters |
+| `phone` | String | No | Up to 20 characters, stored in the same form as a guest's phone number |
 | `email` | String | No | Valid email |
-| `mapsLink` | String | No | `https` URL, usually a Google Maps link |
-| `websiteLink` | String | No | `https` URL, such as a website or Instagram page |
+| `mapsLink` | String | No | `https` URL on a Google Maps address (`google.com/maps`, `maps.google.com`, `maps.app.goo.gl`, `goo.gl/maps`), up to 500 characters |
+| `websiteLink` | String | No | `https` URL, such as a website or Instagram page, up to 500 characters. No username or password in it, and no IP address as the host |
 | `status` | String | Yes | `shortlisted`, `contacted`, `booked` or `rejected`. Default `shortlisted` |
-| `quote` | String | No | Up to 200 characters, free text such as "₹80,000 for 2 events" |
+| `quotePaise` | Int | No | 1 to 100,000,000,000 (₹0.01 to ₹100 crore). The quote received |
+| `quoteNote` | String | No | Up to 200 characters, what the quote covers, such as "for 2 events" |
 | `notes` | String | No | Up to 1,000 characters |
 | `eventIds` | \[ObjectId\] | Yes | Refers to `events`. Default empty |
-| `sharedVendorId` | ObjectId | No | Refers to `sharedVendors` |
+| `sharedWithCommunity` | Boolean | Yes | Default `false`. True when this wedding has published the vendor's business details to the directory |
+| `sharedVendorId` | ObjectId | No | Refers to `sharedVendors`. Set when the vendor is published, or copied from the directory (then `sharedWithCommunity` stays `false`) |
 
-**Quote is text, not a number,** because quotes come in forms like "₹80,000 for 2 events" or "₹1,200 per plate". Actual payments are recorded as `expenses` with `vendorId` set, and the vendor page shows their total.
+**The quote is an amount plus a note.** `quotePaise` lets the app add quotes up and work out what is left to pay; `quoteNote` keeps the wording that doesn't fit a number ("for 2 events", "per plate"). Actual payments are recorded as `expenses` with `vendorId` set, and the vendor page shows their total. A wedding keeps at most 500 vendors.
 
-**Vendor categories**, defined in code: photography, videography, decoration, catering, bridal makeup, mehendi artist, venue, tent house, priest, music and DJ, invitations and printing, transport, other.
+**Vendor categories**, defined in code (`modules/vendors/schema.ts`): photography, videography, decoration, catering, bridal makeup, mehendi artist, venue, tent house, priest, music and DJ, invitations and printing, transport, other. Stored as `photography`, `videography`, `decoration`, `catering`, `bridal_makeup`, `mehendi_artist`, `venue`, `tent_house`, `priest`, `music_dj`, `invitations_printing`, `transport`, `other`.
 
 ### sharedVendors
 
@@ -317,14 +320,18 @@ The community vendor directory. Readable by every wedding, and holds business de
 | `name` | String | Yes | 1 to 120 characters |
 | `category` | String | Yes | One of the vendor categories |
 | `city` | String | Yes | 1 to 60 characters. Stored in title case so filters match |
-| `phone` | String | No | Up to 20 characters |
-| `mapsLink` | String | No | `https` URL |
+| `phone` | String | No | Up to 20 characters, normalised like a guest's phone number |
+| `mapsLink` | String | No | `https` Google Maps URL |
 | `websiteLink` | String | No | `https` URL |
-| `addedByWeddingId` | ObjectId | Yes | Refers to `weddings`. Never shown to other weddings |
+| `matchKey` | String | Yes | Internal. The lower-cased name and city with spacing removed. Unique, so two weddings publishing the same business at once make one entry. Never shown |
+| `addedByWeddingId` | ObjectId | Yes | Refers to `weddings`. The wedding that published it first, and the only one whose edits refresh it. Moves to another sharing wedding if it stops sharing. Never shown to other weddings |
+| `reportedByWeddingIds` | \[ObjectId\] | Yes | Internal. The weddings that reported the entry, one report each. At 3 the entry is hidden. Never shown |
 | `useCount` | Int | Yes | Default `1`. Goes up when another wedding adds it to their list, used to sort the directory |
-| `hidden` | Boolean | Yes | Default `false`. Set by the platform owner to remove spam or wrong entries |
+| `hidden` | Boolean | Yes | Default `false`. Set when 3 different weddings have reported the entry, or by the platform owner, to remove spam or wrong entries |
 
-Publishing a vendor that matches an existing entry by phone number, or by name and city, links to that entry instead of creating a duplicate.
+A shared entry holds business details only: never a quote, notes, contact person, email, payments or events, and nothing that identifies the wedding or its users in any response.
+
+Publishing a vendor that matches an existing entry by phone number, or by name and city, links to that entry instead of creating a duplicate. When a wedding stops sharing, or deletes the vendor or the wedding, the entry is deleted only if no other wedding still shares it.
 
 ## Tasks, QR codes and photos
 
@@ -464,8 +471,11 @@ Every index below is declared in its Mongoose schema and created when the app st
 | `expenses` | `{ receiptFileId: 1 }` | unique, partial where `receiptFileId` exists | One expense per receipt |
 | `gifts` | `{ weddingId: 1, createdAt: -1 }` |  | Gift list; totals |
 | `vendors` | `{ weddingId: 1, category: 1, status: 1 }` |  | Vendor list by category and status |
+| `vendors` | `{ weddingId: 1, sharedVendorId: 1 }` |  | "Already in my list" on the directory |
+| `vendors` | `{ sharedVendorId: 1, sharedWithCommunity: 1 }` | partial where `sharedVendorId` exists | Whether another wedding still shares an entry |
 | `sharedVendors` | `{ category: 1, city: 1, hidden: 1, useCount: -1 }` |  | Browsing the directory, most used first |
 | `sharedVendors` | `{ phone: 1 }` | partial where `phone` exists | Duplicate check when publishing |
+| `sharedVendors` | `{ matchKey: 1 }` | unique | Duplicate check by name and city; stops two entries for one business |
 | `tasks` | `{ weddingId: 1, status: 1, dueDate: 1 }` |  | Task summary, overdue tasks, task list |
 | `tasks` | `{ weddingId: 1, assigneeId: 1, status: 1 }` |  | My tasks |
 | `qrCodes` | `{ tokenHash: 1 }` | unique | Opening the upload page |
@@ -571,10 +581,10 @@ MongoDB doesn't enforce references between collections, so the app keeps them co
 
 | When this is deleted | The app also |
 | --- | --- |
-| A wedding | Deletes every stored object under `<prefix>/weddings/<weddingId>/` first (only when the wedding has files), then every document with its `weddingId` in all 13 wedding collections, and sets its members' memberships to `removed`. Entries it published to `sharedVendors` stay, since other weddings may use them |
+| A wedding | Deletes every stored object under `<prefix>/weddings/<weddingId>/` first (only when the wedding has files), then every document with its `weddingId` in all 13 wedding collections, and sets its members' memberships to `removed`. Its contribution to `sharedVendors` is removed first: an entry it published is deleted unless another wedding still shares the same business (then it stays, and belongs to that wedding), and its reports are withdrawn |
 | An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos keep their place, with `eventId` cleared |
 | A guest | Deletes their `rsvps`, and clears `guestId` on their gifts. The gift's `giverName` stays |
-| A vendor | Clears `vendorId` on its expenses. The expenses themselves stay, since the money was spent |
+| A vendor | Clears `vendorId` on its expenses and keeps the vendor's name on them in `vendorName`. The expenses themselves stay, since the money was spent. If the vendor was shared, its contribution to `sharedVendors` is removed as above |
 | A photo | Deletes the full image and thumbnail from storage, and lowers `weddings.storageUsedBytes` |
 | A file (a receipt, or an expense with one) | Deletes the object from storage, then its `files` document, and lowers `weddings.storageUsedBytes` if it was `ready`. If storage fails, the document stays marked for a retry |
 | A member (set to `removed`) | Leaves their tasks assigned to them, so the task list shows a removed member who needs reassigning. Records they created keep `createdBy` |

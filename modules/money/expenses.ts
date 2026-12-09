@@ -7,7 +7,16 @@ import { User } from "@/modules/auth/model";
 import { Event } from "@/modules/events/model";
 import { FileRecord } from "@/modules/files/model";
 import { attachReceipt, deleteReceiptFile, releaseReceipt } from "@/modules/files/service";
-import { decodeCursor, encodeCursor, eventNames, linkEvent, searchIn, touchWedding } from "./links";
+import {
+  decodeCursor,
+  encodeCursor,
+  eventNames,
+  linkEvent,
+  linkVendor,
+  searchIn,
+  touchWedding,
+  vendorNames,
+} from "./links";
 import { Expense, type ExpenseAttrs } from "./model";
 import {
   CATEGORY_MESSAGE,
@@ -34,16 +43,6 @@ function assertCategory(category: string): asserts category is ExpenseCategory {
       fields: { category: CATEGORY_MESSAGE },
     });
   }
-}
-
-/**
- * Phase 6: replace this with a check that the vendor is in this wedding's `vendors` (writing to
- * it inside the transaction, as linkEvent does). Until that collection exists, no id can be right.
- */
-function refuseVendor(vendorId: string | null | undefined) {
-  if (!vendorId) return;
-  const message = "Vendors aren't available yet.";
-  throw new ApiError("VALIDATION_FAILED", undefined, { fields: { vendorId: message } });
 }
 
 /** Gives the file to an expense, or refuses with the same answer whatever is wrong with it. */
@@ -77,13 +76,17 @@ export async function toExpenseItems(
   wid: Types.ObjectId,
   docs: ExpenseDoc[],
 ): Promise<ExpenseItem[]> {
-  const [users, events, files] = await Promise.all([
+  const [users, events, vendors, files] = await Promise.all([
     User.find({ _id: { $in: [...new Set(docs.map((d) => String(d.createdBy)))] } })
       .select("name")
       .lean(),
     eventNames(
       wid,
       docs.map((d) => d.eventId),
+    ),
+    vendorNames(
+      wid,
+      docs.map((d) => d.vendorId),
     ),
     // This wedding's records only, and never the object key.
     FileRecord.find({
@@ -98,6 +101,7 @@ export async function toExpenseItems(
   return docs.map((d) => {
     const eventName = d.eventId ? events.get(String(d.eventId)) : undefined;
     const receipt = d.receiptFileId ? receipts.get(String(d.receiptFileId)) : undefined;
+    const vendorName = (d.vendorId ? vendors.get(String(d.vendorId)) : undefined) ?? d.vendorName;
     return {
       id: String(d._id),
       amountPaise: d.amountPaise,
@@ -107,6 +111,8 @@ export async function toExpenseItems(
       ...(d.eventId ? { eventId: String(d.eventId) } : {}),
       ...(eventName ? { eventName } : {}),
       ...(d.vendorId ? { vendorId: String(d.vendorId) } : {}),
+      // The vendor's own name while it exists, else the copy kept when it was deleted.
+      ...(vendorName ? { vendorName } : {}),
       paidBy: d.paidBy,
       mode: d.mode as ExpenseItem["mode"],
       ...(d.note ? { note: d.note } : {}),
@@ -206,7 +212,6 @@ export async function createExpense(
   await connectDb();
   const wid = toObjectId(weddingId);
   assertCategory(input.category);
-  refuseVendor(input.vendorId);
   const created = await inTransaction(async (session) => {
     await touchWedding(wid, session);
     const [doc] = await Expense.create(
@@ -221,6 +226,7 @@ export async function createExpense(
           ...(input.description ? { description: input.description } : {}),
           ...(input.note ? { note: input.note } : {}),
           ...(input.eventId ? { eventId: await linkEvent(wid, input.eventId, session) } : {}),
+          ...(input.vendorId ? { vendorId: await linkVendor(wid, input.vendorId, session) } : {}),
           ...(input.receiptFileId
             ? { receiptFileId: await takeReceipt(wid, input.receiptFileId, session) }
             : {}),
@@ -242,21 +248,33 @@ export async function updateExpense(
   await connectDb();
   const wid = toObjectId(weddingId);
   // A missing expense answers 404 before anything else is checked.
-  const expenseId = (await findExpense(wid, id))._id;
+  const existing = await findExpense(wid, id);
+  const expenseId = existing._id;
+  // Sending back the vendor it already has changes nothing: no vendor write, no lost name copy.
+  const vendorChanges =
+    input.vendorId !== undefined &&
+    (input.vendorId
+      ? input.vendorId.toLowerCase() !== String(existing.vendorId ?? "")
+      : !!existing.vendorId || !!existing.vendorName);
   // The receipt this change lets go of, set inside the save and deleted after it has committed.
   let released: Types.ObjectId | undefined;
   if (input.category !== undefined) assertCategory(input.category);
-  refuseVendor(input.vendorId);
 
   const save = async (session?: ClientSession) => {
     // null clears an optional field.
     const set: Record<string, unknown> = {};
     const unset: Record<string, 1> = {};
     for (const [key, value] of Object.entries(input)) {
+      if (key === "vendorId" && !vendorChanges) continue;
       if (value === null || value === "") unset[key] = 1;
       else if (value !== undefined) set[key] = value;
     }
     if (input.eventId && session) set.eventId = await linkEvent(wid, input.eventId, session);
+    if (vendorChanges && session) {
+      // A vendor is linked, changed or cleared: any name copy kept from a deleted vendor goes.
+      if (input.vendorId) set.vendorId = await linkVendor(wid, input.vendorId, session);
+      unset.vendorName = 1;
+    }
     released = undefined;
     if (input.receiptFileId !== undefined && session) {
       const current = await Expense.findOne({ _id: expenseId, weddingId: wid })
@@ -287,7 +305,7 @@ export async function updateExpense(
     if (!updated) throw new ApiError("NOT_FOUND");
     return updated;
   };
-  const needsTransaction = !!input.eventId || input.receiptFileId !== undefined;
+  const needsTransaction = !!input.eventId || vendorChanges || input.receiptFileId !== undefined;
   const updated = needsTransaction ? await inTransaction(save) : await save();
   if (released) await deleteReceiptFile(wid, released);
   return itemOf(wid, updated);

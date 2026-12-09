@@ -14,6 +14,7 @@ import { QrCode } from "@/modules/qr/model";
 import { type RsvpCounts, rsvpCountsByEvent } from "@/modules/rsvp/counts";
 import { Rsvp } from "@/modules/rsvp/model";
 import { Task } from "@/modules/tasks/model";
+import { countEventVendors, unlinkEventFromVendors } from "@/modules/vendors/dependents";
 import type { ImpactKey } from "./format";
 
 // Everything in the app that points at an event through an eventId.
@@ -66,8 +67,8 @@ export const eventDependents: Record<ImpactKey, EventDependent> = {
       await Task.updateMany({ weddingId, eventId }, { $unset: { eventId: 1 } }, { session });
     },
   },
-  // Phase 6: pull the event out of vendors.eventIds.
-  vendors: notBuiltYet,
+  // Vendors stay; the event just comes out of the ones that served it.
+  vendors: { count: countEventVendors, cleanup: unlinkEventFromVendors },
   // The event's own QR code goes with it.
   qrCodes: {
     count: ({ weddingId, eventId }) => QrCode.countDocuments({ weddingId, eventId }),

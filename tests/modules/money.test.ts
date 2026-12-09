@@ -48,6 +48,7 @@ import {
   rupeeAmount,
 } from "@/modules/money/schema";
 import type { ExpenseItem, ExpenseList, GiftItem, GiftList } from "@/modules/money/types";
+import { Vendor } from "@/modules/vendors/model";
 import { Wedding } from "@/modules/weddings/model";
 import { createMember, createUser, emptyDb, request, resetDb } from "../helpers";
 
@@ -282,16 +283,33 @@ describe("expenses", () => {
     expect((await expenses(s.userId)).items).toHaveLength(EXPENSE_CATEGORIES.length);
   });
 
-  it("refuses any vendor until vendors exist", async () => {
+  it("links a vendor of this wedding, refuses any other, and clears it with null", async () => {
     const s = await setup();
-    const vendorId = String(new Types.ObjectId());
-    const res = await addExpense(s.userId, expenseBody({ vendorId }));
-    expect(res.status).toBe(400);
-    expect((await errorOf(res)).fields).toHaveProperty("vendorId");
-    const one = await expense(s.userId, { vendorId: null });
-    expect((await patchExpense(s.userId, one.id, { vendorId })).status).toBe(400);
-    expect((await patchExpense(s.userId, one.id, { vendorId: null })).status).toBe(200);
-    expect((await expenses(s.userId, `?vendorId=${vendorId}`)).items).toHaveLength(0);
+    const other = await setup();
+    const mine = await Vendor.create({
+      weddingId: s.weddingId,
+      name: "Lens",
+      category: "photography",
+      city: "Hyderabad",
+    });
+    const theirs = await Vendor.create({
+      weddingId: other.weddingId,
+      name: "Theirs",
+      category: "photography",
+      city: "Hyderabad",
+    });
+    const stranger = String(new Types.ObjectId());
+    for (const vendorId of [String(theirs._id), stranger]) {
+      const res = await addExpense(s.userId, expenseBody({ vendorId }));
+      expect(res.status).toBe(400);
+      expect((await errorOf(res)).fields).toHaveProperty("vendorId");
+    }
+    const linked = await expense(s.userId, { vendorId: String(mine._id) });
+    expect(linked.vendorName).toBe("Lens");
+    expect((await expenses(s.userId, `?vendorId=${mine._id}`)).items).toHaveLength(1);
+    expect((await patchExpense(s.userId, linked.id, { vendorId: stranger })).status).toBe(400);
+    expect((await patchExpense(s.userId, linked.id, { vendorId: null })).status).toBe(200);
+    expect((await expenses(s.userId, `?vendorId=${mine._id}`)).items).toHaveLength(0);
   });
 
   it("filters and searches, with the total of the whole filter", async () => {
@@ -968,6 +986,7 @@ describe("Excel export", () => {
       "Description",
       "Amount (₹)",
       "Event",
+      "Vendor",
       "Paid by",
       "Payment mode",
       "Note",
@@ -981,6 +1000,7 @@ describe("Excel export", () => {
       "Album",
       1_234_567.89,
       "Haldi",
+      null,
       "Ravi's father",
       "Bank transfer",
       "Paid",
@@ -1177,9 +1197,9 @@ describe("text that would spoil an export", () => {
     expect(sheet.rowCount).toBe(4);
     const row = sheet.getRow(3);
     expect(row.getCell(3).value).toBe("xy");
-    expect(row.getCell(6).value).toBe("Anil");
+    expect(row.getCell(7).value).toBe("Anil");
     // Cleaned first, then checked: what is left cannot run as a formula.
-    expect(row.getCell(8).value).toBe("'=1+1");
+    expect(row.getCell(9).value).toBe("'=1+1");
 
     await Gift.collection.insertOne({
       weddingId: s.weddingId,

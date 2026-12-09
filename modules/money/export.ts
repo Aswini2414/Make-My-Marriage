@@ -31,10 +31,10 @@ export const HUGE_RUPEE_FORMAT = "##\\,##\\,##\\,##\\,##0.00";
 const HUGE_FROM = 1_000_000_000;
 export const DATE_FORMAT = "dd mmm yyyy";
 
-type Column = { header: string; width: number; kind?: "date" | "rupees" };
-type Cell = string | number | Date | null;
+export type Column = { header: string; width: number; kind?: "date" | "rupees" };
+export type Cell = string | number | Date | null;
 
-const text = (value: string | undefined): Cell => (value ? xlsxCell(value) : null);
+export const text = (value: string | undefined): Cell => (value ? xlsxCell(value) : null);
 /** A calendar day as a real date cell. Midnight UTC, which is how exceljs counts days. */
 const day = (date: string) => new Date(`${date}T00:00:00Z`);
 
@@ -43,12 +43,12 @@ function tooMany(): ApiError {
   return new ApiError("VALIDATION_FAILED", message, { fields: { filters: message } });
 }
 
-async function workbook(
+export async function workbook(
   name: string,
   columns: Column[],
   rows: Cell[][],
-  /** The total row: its amount, in the column with `kind: "rupees"`. */
-  totalPaise: number,
+  /** The total row: its amount, in the column with `kind: "rupees"`. Left out: no total row. */
+  totalPaise?: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet(name, { views: [{ state: "frozen", ySplit: 1 }] });
@@ -58,11 +58,13 @@ async function workbook(
     ...(c.kind ? { style: { numFmt: c.kind === "date" ? DATE_FORMAT : RUPEE_FORMAT } } : {}),
   }));
   sheet.addRows(rows);
-  const total: Cell[] = columns.map((c) =>
-    c.kind === "rupees" ? paiseToRupees(totalPaise) : null,
-  );
-  total[0] = "Total";
-  sheet.addRow(total).font = { bold: true };
+  if (totalPaise !== undefined) {
+    const total: Cell[] = columns.map((c) =>
+      c.kind === "rupees" ? paiseToRupees(totalPaise) : null,
+    );
+    total[0] = "Total";
+    sheet.addRow(total).font = { bold: true };
+  }
   sheet.getRow(1).font = { bold: true };
   columns.forEach((c, i) => {
     if (c.kind !== "rupees") return;
@@ -92,6 +94,7 @@ export async function exportExpenses(weddingId: string, filters: ExpenseFilters)
       { header: "Description", width: 36 },
       { header: "Amount (₹)", width: 18, kind: "rupees" },
       { header: "Event", width: 22 },
+      { header: "Vendor", width: 26 },
       { header: "Paid by", width: 24 },
       { header: "Payment mode", width: 16 },
       { header: "Note", width: 40 },
@@ -104,6 +107,7 @@ export async function exportExpenses(weddingId: string, filters: ExpenseFilters)
       text(e.description),
       paiseToRupees(e.amountPaise),
       text(e.eventName),
+      text(e.vendorName),
       text(e.paidBy),
       MODE_LABELS[e.mode],
       text(e.note),
@@ -151,7 +155,10 @@ export async function exportGifts(weddingId: string, filters: GiftFilters) {
 }
 
 /** The download answer, named "make-my-marriage-<what>-YYYY-MM-DD.xlsx". */
-export function xlsxResponse(bytes: Uint8Array<ArrayBuffer>, what: "expenses" | "gifts") {
+export function xlsxResponse(
+  bytes: Uint8Array<ArrayBuffer>,
+  what: "expenses" | "gifts" | "vendors",
+) {
   return new NextResponse(bytes, {
     headers: {
       "Content-Type": XLSX_TYPE,

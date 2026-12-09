@@ -14,6 +14,7 @@ import { Expense, Gift } from "@/modules/money/model";
 import { QrCode } from "@/modules/qr/model";
 import { Rsvp } from "@/modules/rsvp/model";
 import { Task } from "@/modules/tasks/model";
+import { removeWeddingVendors } from "@/modules/vendors/dependents";
 import { Wedding, type WeddingAttrs } from "./model";
 import type { CreateWeddingInput, UpdateWeddingInput } from "./schema";
 import { baseSlug, isReservedSlug, slugCandidate } from "./slug";
@@ -228,6 +229,8 @@ export async function deleteWedding(weddingId: string, confirmSlug: string): Pro
     await Task.deleteMany({ weddingId: wid }, { session });
     await Expense.deleteMany({ weddingId: wid }, { session });
     await Gift.deleteMany({ weddingId: wid }, { session });
+    // Takes the wedding's shared-directory contribution back first, then deletes its vendors.
+    await removeWeddingVendors(wid, session);
     await FileRecord.deleteMany({ weddingId: wid }, { session });
     await MemberInvite.deleteMany({ weddingId: wid }, { session });
     await Membership.updateMany(

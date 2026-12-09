@@ -16,7 +16,15 @@ import { Guest } from "@/modules/guests/model";
 import { Membership } from "@/modules/members/model";
 import { Expense, Gift } from "@/modules/money/model";
 import type { ExpenseCategory, PaymentMode } from "@/modules/money/schema";
+import { SharedVendor, Vendor } from "@/modules/vendors/model";
+import { matchKeyOf } from "@/modules/vendors/share";
 import { Wedding } from "@/modules/weddings/model";
+import {
+  DIRECTORY_ENTRIES,
+  EXPENSE_VENDOR_LINKS,
+  SAMPLE_VENDORS,
+  mapsSearch,
+} from "./seed-data/vendors";
 
 const SAMPLE_EMAIL = "sample@example.com";
 // A development-only login for the sample wedding. Never use it anywhere real.
@@ -223,6 +231,71 @@ async function addGifts(
   return true;
 }
 
+/** Adds the sample vendors, links some expenses to them, and fills the shared directory. Safe to run again. */
+async function addVendors(
+  weddingId: mongoose.Types.ObjectId,
+  events: Map<string, mongoose.Types.ObjectId>,
+) {
+  if (await Vendor.exists({ weddingId })) return false;
+  const byName = new Map<string, mongoose.Types.ObjectId>();
+  for (const v of SAMPLE_VENDORS) {
+    const { quoteRupees, events: eventNames, share, ...rest } = v;
+    const mapsLink = mapsSearch(v.name, v.city);
+    let sharedVendorId: mongoose.Types.ObjectId | undefined;
+    if (share) {
+      // An entry for this business may already be there (an earlier seed, or a directory row).
+      const entry = await SharedVendor.findOneAndUpdate(
+        { matchKey: matchKeyOf(v.name, v.city) },
+        {
+          $setOnInsert: {
+            name: v.name,
+            category: v.category,
+            city: v.city,
+            ...(v.phone ? { phone: v.phone } : {}),
+            mapsLink,
+            ...(v.websiteLink ? { websiteLink: v.websiteLink } : {}),
+            matchKey: matchKeyOf(v.name, v.city),
+            addedByWeddingId: weddingId,
+            useCount: 1,
+          },
+        },
+        { upsert: true, returnDocument: "after" },
+      );
+      sharedVendorId = entry._id;
+    }
+    const created = await Vendor.create({
+      weddingId,
+      ...rest,
+      mapsLink,
+      ...(quoteRupees ? { quotePaise: rupeesToPaise(quoteRupees)! } : {}),
+      eventIds: (eventNames ?? []).flatMap((n) => events.get(n) ?? []),
+      sharedWithCommunity: !!share,
+      ...(sharedVendorId ? { sharedVendorId } : {}),
+    });
+    byName.set(v.name, created._id);
+  }
+  for (const [note, vendorName] of Object.entries(EXPENSE_VENDOR_LINKS)) {
+    const vendorId = byName.get(vendorName);
+    if (vendorId) await Expense.updateMany({ weddingId, note }, { $set: { vendorId } });
+  }
+  // Other couples' listings: made-up creators, none of them a real wedding.
+  for (const e of DIRECTORY_ENTRIES) {
+    await SharedVendor.updateOne(
+      { matchKey: matchKeyOf(e.name, e.city) },
+      {
+        $setOnInsert: {
+          ...e,
+          mapsLink: mapsSearch(e.name, e.city),
+          matchKey: matchKeyOf(e.name, e.city),
+          addedByWeddingId: new mongoose.Types.ObjectId(),
+        },
+      },
+      { upsert: true },
+    );
+  }
+  return true;
+}
+
 async function main() {
   if (process.env.NODE_ENV === "production") {
     throw new Error("Refusing to seed: NODE_ENV is production. db:seed is for development only.");
@@ -238,8 +311,9 @@ async function main() {
     const known = new Map<string, mongoose.Types.ObjectId>();
     for (const e of await Event.find({ weddingId: sample._id })) known.set(e.name, e._id);
     const added = await addGifts(sample._id, sample.createdBy, known);
+    const vendorsAdded = await addVendors(sample._id, known);
     console.log(
-      `Seeding ${dbName}: the sample wedding already exists${added ? `; added ${GIFT_ROWS.length} sample gifts and ${GUESTS.length} guests` : ", nothing to do"}.`,
+      `Seeding ${dbName}: the sample wedding already exists${added ? `; added ${GIFT_ROWS.length} sample gifts and ${GUESTS.length} guests` : ""}${vendorsAdded ? `; added ${SAMPLE_VENDORS.length} sample vendors and ${DIRECTORY_ENTRIES.length} directory entries` : ""}${added || vendorsAdded ? "" : ", nothing to do"}.`,
     );
     console.log(`Sign in with ${SAMPLE_EMAIL} and the sample password from scripts/seed.ts.`);
     return;
@@ -286,9 +360,10 @@ async function main() {
   );
 
   await addGifts(wedding._id, user._id, events);
+  await addVendors(wedding._id, events);
 
   console.log(
-    `Seeded ${dbName}: Radha and Krishna, ${EVENTS.length} events, ${ROWS.length} expenses, ${GIFT_ROWS.length} gifts.`,
+    `Seeded ${dbName}: Radha and Krishna, ${EVENTS.length} events, ${ROWS.length} expenses, ${GIFT_ROWS.length} gifts, ${SAMPLE_VENDORS.length} vendors.`,
   );
   console.log(`Sign in with ${SAMPLE_EMAIL} and password ${SAMPLE_PASSWORD}`);
 }

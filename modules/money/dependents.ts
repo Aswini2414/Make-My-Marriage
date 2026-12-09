@@ -55,7 +55,20 @@ export async function giftCountsByGuest(
   return new Map(rows.map((r) => [String(r._id), r.n]));
 }
 
-// PHASE 6, deleting a vendor: in the vendor delete's transaction, clear the link on this
-// wedding's expenses, keeping the expenses (the money was spent):
-//   Expense.updateMany({ weddingId, vendorId }, { $unset: { vendorId: 1 } }, { session })
-// and replace `refuseVendor` in expenses.ts with a real check against the vendors collection.
+/**
+ * Deleting a vendor (in the vendor delete's transaction): its expenses stay, since the money was
+ * spent. They keep a copy of the vendor's name and lose the link, the same idea as a gift that
+ * keeps its giver's name when the guest is deleted.
+ */
+export async function keepVendorNameOnExpenses(
+  weddingId: Types.ObjectId,
+  vendorId: Types.ObjectId,
+  vendorName: string,
+  session: ClientSession,
+): Promise<void> {
+  await Expense.updateMany(
+    { weddingId, vendorId },
+    { $set: { vendorName }, $unset: { vendorId: 1 } },
+    { session },
+  );
+}

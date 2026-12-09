@@ -31,8 +31,10 @@ const expenseSchema = new Schema(
     category: { type: String, required: true, enum: EXPENSE_CATEGORIES },
     description: { type: String, trim: true, maxlength: MAX_DESCRIPTION },
     eventId: { type: Schema.Types.ObjectId, ref: "Event" },
-    // Phase 6 builds vendors. Until then the service refuses any value.
     vendorId: { type: Schema.Types.ObjectId, ref: "Vendor" },
+    // A copy of the vendor's name, set when the vendor is deleted (and vendorId cleared), so the
+    // expense stays readable. The same idea as a gift's giverName.
+    vendorName: { type: String, trim: true, maxlength: 120 },
     // A person's name as typed: the payer may not be a member.
     paidBy: { type: String, required: true, trim: true, minlength: 1, maxlength: MAX_PAID_BY },
     mode: { type: String, required: true, enum: PAYMENT_MODES },

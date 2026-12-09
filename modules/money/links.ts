@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
 import { Event } from "@/modules/events/model";
 import { Guest } from "@/modules/guests/model";
+import { Vendor } from "@/modules/vendors/model";
 import { Wedding } from "@/modules/weddings/model";
 
 // What an expense or a gift may point at, and the helpers the two lists share.
@@ -45,6 +46,22 @@ export async function linkEvent(
   return id;
 }
 
+/** The vendor must be this wedding's. Unknown and other weddings' ids answer alike. */
+export async function linkVendor(
+  wid: Types.ObjectId,
+  vendorId: string,
+  session: ClientSession,
+): Promise<Types.ObjectId> {
+  const id = toObjectId(vendorId);
+  const { matchedCount } = await Vendor.updateOne(
+    { _id: id, weddingId: wid },
+    { $currentDate: { updatedAt: true } },
+    { session },
+  );
+  if (matchedCount !== 1) throw fieldError("vendorId", "Choose a vendor from your list.");
+  return id;
+}
+
 /** The guest must be this wedding's. Returns the name the gift keeps a copy of. */
 export async function linkGuest(
   wid: Types.ObjectId,
@@ -74,6 +91,19 @@ export async function eventNames(
     .select("name")
     .lean();
   return new Map(events.map((e) => [String(e._id), e.name]));
+}
+
+/** Names of the vendors these expenses point at. */
+export async function vendorNames(
+  wid: Types.ObjectId,
+  ids: (Types.ObjectId | null | undefined)[],
+): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter(Boolean).map(String))];
+  if (wanted.length === 0) return new Map();
+  const vendors = await Vendor.find({ weddingId: wid, _id: { $in: wanted } })
+    .select("name")
+    .lean();
+  return new Map(vendors.map((v) => [String(v._id), v.name]));
 }
 
 export const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

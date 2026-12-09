@@ -12,6 +12,8 @@ export type ExpenseItem = {
   eventId?: string;
   eventName?: string;
   vendorId?: string;
+  /** The vendor's current name while it exists; the name it had when it was deleted after that. */
+  vendorName?: string;
   paidBy: string;
   mode: PaymentMode;
   note?: string;

@@ -14,4 +14,5 @@ import "@/modules/money/model";
 import "@/modules/qr/model";
 import "@/modules/rsvp/model";
 import "@/modules/tasks/model";
+import "@/modules/vendors/model";
 import "@/modules/weddings/model";
