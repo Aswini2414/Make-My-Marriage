@@ -7,7 +7,11 @@ import { StatCards } from "@/components/dashboard/StatCards";
 import { ExpenseDrawer } from "@/components/money/ExpenseDrawer";
 import { ExpenseCards, ExpenseTable } from "@/components/money/ExpenseRows";
 import { ReceiptViewer } from "@/components/money/receipt/ReceiptViewer";
-import { BLOCKED_MESSAGE, FAILED_MESSAGE } from "@/components/money/receipt/useReceiptUpload";
+import {
+  BLOCKED_MESSAGE,
+  blockedMessage,
+  FAILED_MESSAGE,
+} from "@/components/money/receipt/useReceiptUpload";
 import { ImageError, TOO_LARGE_MESSAGE, UNREADABLE_MESSAGE } from "@/lib/image-compress";
 import type { Dashboard } from "@/modules/dashboard/types";
 import type { ExpenseItem } from "@/modules/money/types";
@@ -210,6 +214,35 @@ describe("adding a receipt in the panel", () => {
     expect(onClose).toHaveBeenCalled();
     view.unmount();
     expect(called("DELETE", "/api/files/new-file")).toHaveLength(1);
+  });
+});
+
+describe("the blocked-upload message", () => {
+  const at = (url: string) => blockedMessage(new URL(url));
+
+  it("points at the one local address the bucket allows", () => {
+    for (const url of [
+      "http://localhost:3001",
+      "http://127.0.0.1:3000",
+      "http://192.168.1.5:3000",
+      "http://10.0.0.7:3000",
+      "http://172.20.1.2:3000",
+      "http://[::1]:3001",
+    ]) {
+      expect(at(url), url).toContain("http://localhost:3000");
+    }
+  });
+
+  it("is the plain connection message everywhere else", () => {
+    for (const url of [
+      "http://localhost:3000",
+      "https://makemymarriage.cyou",
+      // A public address, or one outside the private ranges, is not "testing locally".
+      "http://203.0.113.5",
+      "http://172.32.0.1:3000",
+    ]) {
+      expect(at(url), url).toBe(BLOCKED_MESSAGE);
+    }
   });
 });
 

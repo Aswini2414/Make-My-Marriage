@@ -14,6 +14,29 @@ import { compressImage, ImageError } from "@/lib/image-compress";
 
 export const BLOCKED_MESSAGE =
   "Your browser blocked the upload, or you're offline. Check your connection and try again.";
+/** The only local address the bucket's CORS rules accept (docs/deployment.md). */
+const LOCAL_UPLOAD_ORIGIN = "http://localhost:3000";
+
+/** This machine or a private network: loopback, 10.x, 172.16-31.x, 192.168.x. Not a public IP. */
+function isLocalHost(hostname: string): boolean {
+  if (hostname === "localhost" || hostname === "[::1]") return true;
+  const parts = hostname.split(".").map(Number);
+  if (parts.length !== 4 || !/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return false;
+  const [a = 0, b = 0] = parts;
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+/**
+ * Why a direct upload could not be sent. On a local address other than the one the bucket allows,
+ * the browser blocks it before it leaves, so say that instead of blaming the connection.
+ */
+export function blockedMessage(page: { hostname: string; origin: string }): string {
+  if (isLocalHost(page.hostname) && page.origin !== LOCAL_UPLOAD_ORIGIN) {
+    return `Photo uploads only work from ${LOCAL_UPLOAD_ORIGIN} while testing. Open the app there and try again.`;
+  }
+  return BLOCKED_MESSAGE;
+}
+
 export const FAILED_MESSAGE = "The photo didn't upload. Please try again.";
 
 export type Upload =
@@ -114,7 +137,7 @@ export function useReceiptUpload() {
         });
       } catch {
         if (stale()) return;
-        return fail(BLOCKED_MESSAGE);
+        return fail(blockedMessage(window.location));
       }
       // It got there before a cancel could stop it: nothing more is coming, so it can go now.
       if (stale()) {
