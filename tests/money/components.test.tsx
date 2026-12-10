@@ -484,6 +484,7 @@ describe("ExpensesView", () => {
         initial={{ list: initialList, filters: NO_FILTERS, cursors: [undefined] }}
         summary={s}
         events={events}
+        vendors={[]}
         payers={["Radha"]}
         today="2026-12-07"
       />,

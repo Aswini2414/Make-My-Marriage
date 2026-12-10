@@ -64,9 +64,9 @@ export const MAX_EVENTS_PER_VENDOR = 100;
 
 export const CATEGORY_MESSAGE = "Choose one of the listed categories.";
 export const PHONE_MESSAGE = "Enter a phone number like +91 98480 12345.";
-export const HTTPS_MESSAGE = "Use a link that starts with https://";
+export const HTTPS_MESSAGE = "Enter a full web address starting with https://.";
 export const MAPS_MESSAGE =
-  "Use a Google Maps link: google.com/maps, maps.google.com or maps.app.goo.gl, starting with https://";
+  "Enter a Google Maps link starting with https://, such as maps.google.com or maps.app.goo.gl.";
 
 export const isVendorCategory = (value: string): value is VendorCategory =>
   (VENDOR_CATEGORIES as readonly string[]).includes(value);

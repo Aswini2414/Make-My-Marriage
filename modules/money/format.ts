@@ -29,6 +29,8 @@ export type ExpenseFilterState = {
   q: string;
   category?: ExpenseCategory;
   eventId?: string;
+  /** Only the expenses paid to this vendor. */
+  vendorId?: string;
   mode?: PaymentMode;
   paidBy?: string;
   /** YYYY-MM-DD, inclusive. */
@@ -56,7 +58,9 @@ function realDay(value: string | null): string | undefined {
 export function parseExpenseFilters(params: Params): ExpenseFilterState {
   const category = params.get("category");
   const mode = params.get("mode");
-  const event = params.get("event");
+  // Ids are stored in lower case; matched against the wedding's lists exactly, so read them so.
+  const event = params.get("event")?.toLowerCase();
+  const vendor = params.get("vendor")?.toLowerCase();
   const paidBy = cleanSearchText(params.get("paidBy") ?? "", MAX_PAID_BY).trim();
   const page = Number(params.get("page"));
   const validFrom = realDay(params.get("from"));
@@ -67,6 +71,7 @@ export function parseExpenseFilters(params: Params): ExpenseFilterState {
       ? { category: category as ExpenseCategory }
       : {}),
     ...(event && OBJECT_ID.test(event) ? { eventId: event } : {}),
+    ...(vendor && OBJECT_ID.test(vendor) ? { vendorId: vendor } : {}),
     ...(mode && (PAYMENT_MODES as readonly string[]).includes(mode)
       ? { mode: mode as PaymentMode }
       : {}),
@@ -89,12 +94,39 @@ export function dropUnknownEvent(
   return rest;
 }
 
+/** A vendor id that is no longer one of the wedding's vendors is dropped. */
+export function dropUnknownVendor(
+  filters: ExpenseFilterState,
+  vendors: { id: string }[],
+): ExpenseFilterState {
+  if (!filters.vendorId || vendors.some((v) => v.id === filters.vendorId)) return filters;
+  const { vendorId: _gone, ...rest } = filters;
+  void _gone;
+  return rest;
+}
+
+/**
+ * "Add payment" on a vendor's page links to /money?addExpense=1&vendorId=<id>. The Add panel
+ * opens with that vendor only when it is one of this wedding's vendors; any other id (unknown,
+ * another wedding's, malformed) means the link is ignored.
+ */
+export function resolveAutoAdd(
+  params: Params,
+  vendors: { id: string }[],
+): { vendorId: string } | undefined {
+  if (params.get("addExpense") !== "1") return undefined;
+  const wanted = params.get("vendorId")?.toLowerCase();
+  if (!wanted || !OBJECT_ID.test(wanted)) return undefined;
+  return vendors.some((v) => v.id === wanted) ? { vendorId: wanted } : undefined;
+}
+
 /** The address bar's query string for these filters (empty when none). */
 export function expenseFiltersToQuery(filters: ExpenseFilterState): string {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
   if (filters.category) params.set("category", filters.category);
   if (filters.eventId) params.set("event", filters.eventId);
+  if (filters.vendorId) params.set("vendor", filters.vendorId);
   if (filters.mode) params.set("mode", filters.mode);
   if (filters.paidBy) params.set("paidBy", filters.paidBy);
   if (filters.from) params.set("from", filters.from);
@@ -109,6 +141,7 @@ export function filterParams(filters: ExpenseFilterState): URLSearchParams {
   if (filters.q) params.set("q", filters.q);
   if (filters.category) params.set("category", filters.category);
   if (filters.eventId) params.set("eventId", filters.eventId);
+  if (filters.vendorId) params.set("vendorId", filters.vendorId);
   if (filters.mode) params.set("mode", filters.mode);
   if (filters.paidBy) params.set("paidBy", filters.paidBy);
   if (filters.from) params.set("from", filters.from);
@@ -130,15 +163,17 @@ export function exportPath(filters: ExpenseFilterState): string {
 }
 
 export const hasActiveFilters = (f: ExpenseFilterState) =>
-  !!(f.q || f.category || f.eventId || f.mode || f.paidBy || f.from || f.to);
+  !!(f.q || f.category || f.eventId || f.vendorId || f.mode || f.paidBy || f.from || f.to);
 
-export type FilterKey = "q" | "category" | "eventId" | "mode" | "paidBy" | "from" | "to";
+export type FilterKey =
+  "q" | "category" | "eventId" | "vendorId" | "mode" | "paidBy" | "from" | "to";
 export type FilterChip = { key: FilterKey; label: string };
 
 /** One chip for each active filter, in the order the filters are shown. */
 export function filterChips(
   f: ExpenseFilterState,
   events: { id: string; name: string }[],
+  vendors: { id: string; name: string }[] = [],
 ): FilterChip[] {
   const chips: FilterChip[] = [];
   if (f.q) chips.push({ key: "q", label: `Search: ${f.q}` });
@@ -147,6 +182,10 @@ export function filterChips(
   if (f.eventId) {
     const name = events.find((e) => e.id === f.eventId)?.name ?? "Unknown event";
     chips.push({ key: "eventId", label: `Event: ${name}` });
+  }
+  if (f.vendorId) {
+    const name = vendors.find((v) => v.id === f.vendorId)?.name ?? "Unknown vendor";
+    chips.push({ key: "vendorId", label: `Vendor: ${name}` });
   }
   if (f.mode) chips.push({ key: "mode", label: `Mode: ${MODE_LABELS[f.mode]}` });
   if (f.paidBy) chips.push({ key: "paidBy", label: `Paid by: ${f.paidBy}` });
@@ -193,8 +232,9 @@ export const forLabel = (item: Pick<ExpenseItem, "eventName">) => item.eventName
 
 export const dateLabel = (date: string) => formatShortDate(date);
 
-export const hasAnyVendor = (items: Pick<ExpenseItem, "vendorId">[]) =>
-  items.some((i) => !!i.vendorId);
+/** True when any row has a vendor, or the name kept from a vendor that was deleted. */
+export const hasAnyVendor = (items: Pick<ExpenseItem, "vendorId" | "vendorName">[]) =>
+  items.some((i) => !!i.vendorId || !!i.vendorName);
 
 /** "Total of all expenses", or of the rows that match while filters are on. */
 export const totalLabel = (filtered: boolean) =>
@@ -222,13 +262,24 @@ export type ExpenseFormValues = {
   date: string;
   category: string;
   eventId: string;
+  /** The vendor paid, or "" for none. */
+  vendorId: string;
   paidBy: string;
   mode: PaymentMode | "";
   note: string;
 };
 
-export function emptyForm(today: string): ExpenseFormValues {
-  return { amount: "", date: today, category: "", eventId: "", paidBy: "", mode: "", note: "" };
+export function emptyForm(today: string, vendorId = ""): ExpenseFormValues {
+  return {
+    amount: "",
+    date: today,
+    category: "",
+    eventId: "",
+    vendorId,
+    paidBy: "",
+    mode: "",
+    note: "",
+  };
 }
 
 /** Paise as the rupee box shows them: 12000000 → "1,20,000", 12050 → "120.50". */
@@ -237,12 +288,19 @@ export function paiseToInput(paise: number): string {
   return text;
 }
 
+/**
+ * The Vendor field's value for an expense whose vendor was deleted but whose name is kept. It is
+ * a choice of its own, so picking "No vendor" is a real change that clears the name.
+ */
+export const KEPT_VENDOR = "kept";
+
 export function formFromExpense(item: ExpenseItem): ExpenseFormValues {
   return {
     amount: paiseToInput(item.amountPaise),
     date: item.date,
     category: item.category,
     eventId: item.eventId ?? "",
+    vendorId: item.vendorId ?? (item.vendorName ? KEPT_VENDOR : ""),
     paidBy: item.paidBy,
     mode: item.mode,
     note: item.note ?? "",
@@ -304,12 +362,21 @@ export function validateExpenseForm(values: ExpenseFormValues): Record<string, s
 }
 
 /**
- * The body to send. A vendor is never sent (vendors arrive in Phase 6). An empty optional field
- * is left out when adding and sent as null when editing, which clears it.
+ * The body to send. An empty optional field is left out when adding and sent as null when
+ * editing, which clears it (for the vendor too: "No vendor").
  */
 export function toPayload(values: ExpenseFormValues, editing: boolean) {
   const note = values.note.trim();
-  return {
+  const body: {
+    amountPaise: number;
+    date: string;
+    category: string;
+    paidBy: string;
+    mode: PaymentMode;
+    eventId: string | null | undefined;
+    vendorId?: string | null;
+    note: string | null | undefined;
+  } = {
     amountPaise: amountToPaise(values.amount)!,
     date: values.date,
     category: values.category,
@@ -318,6 +385,12 @@ export function toPayload(values: ExpenseFormValues, editing: boolean) {
     eventId: values.eventId || (editing ? null : undefined),
     note: note || (editing ? null : undefined),
   };
+  // Left out entirely when adding without a vendor, or when keeping a deleted vendor's name;
+  // null clears either when editing.
+  if (values.vendorId === KEPT_VENDOR) return body;
+  if (values.vendorId) body.vendorId = values.vendorId;
+  else if (editing) body.vendorId = null;
+  return body;
 }
 
 export const sameForm = (a: ExpenseFormValues, b: ExpenseFormValues) =>
@@ -325,6 +398,7 @@ export const sameForm = (a: ExpenseFormValues, b: ExpenseFormValues) =>
   a.date === b.date &&
   a.category === b.category &&
   a.eventId === b.eventId &&
+  a.vendorId === b.vendorId &&
   a.paidBy.trim() === b.paidBy.trim() &&
   a.mode === b.mode &&
   a.note.trim() === b.note.trim();

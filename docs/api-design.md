@@ -920,6 +920,7 @@ All vendor endpoints need **Member** access (Admin or Manager). Guests never see
   "eventNames": ["Haldi", "Muhurtham"],
   "sharedWithCommunity": true,
   "sharedVendorId": "…",
+  "otherCouplesShare": false,
   "paidPaise": 3000000,
   "leftToPayPaise": 5000000
 }
@@ -934,6 +935,7 @@ All vendor endpoints need **Member** access (Admin or Manager). Guests never see
 - `status` is `shortlisted` (the default), `contacted`, `booked` or `rejected`.
 - `eventIds` must be events of this wedding. Another wedding's or an unknown id is a 400 on `eventIds`. `eventNames` is added on read.
 - `sharedWithCommunity` is true when this wedding has published the vendor's business details to the directory. `sharedVendorId` is set when the vendor is published, and also when it was copied from the directory (then `sharedWithCommunity` stays false).
+- `otherCouplesShare` is only on a vendor this wedding shares (`sharedWithCommunity: true`): whether at least one other wedding also shares the same directory entry. Just a yes or no, never who. When it is false, deleting or unsharing the vendor removes the directory entry too, which is what the delete dialog says.
 - A wedding keeps at most 500 vendors.
 
 ### GET /api/vendors
@@ -951,7 +953,7 @@ Returns `201` with `{ "vendor": { … } }`. Add `"sharedWithCommunity": true` to
 
 ### GET /api/vendors/:id
 
-Returns `{ "vendor": { … } }` with the vendor object plus `expenses`, the linked expenses newest first (at most 100: `id`, `date`, `amountPaise`, `category`, `description`, `paidBy`, `mode`), and `expenseCount`.
+Returns `{ "vendor": { … } }` with the vendor object plus `expenses`, the linked expenses newest first (at most 100: `id`, `date`, `amountPaise`, `category`, `eventName`, `note`, `description`, `paidBy`, `mode`; `eventName` and `note` only when the expense has them), and `expenseCount`.
 
 ### PATCH /api/vendors/:id
 

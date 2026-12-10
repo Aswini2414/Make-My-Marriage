@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AttachFileIcon } from "@/components/icons";
 import { RowMenu } from "@/components/ui/RowMenu";
 import { formatPaise } from "@/lib/money";
@@ -16,6 +17,19 @@ type Props = {
 
 const chip = "inline-block rounded-full px-2.5 py-0.5 text-xs font-medium";
 const categoryChip = `${chip} bg-lilac text-plum`;
+/** The vendor paid: a link while the vendor exists, the saved name once it was deleted. */
+function VendorCell({ item }: { item: ExpenseItem }) {
+  if (item.vendorId && item.vendorName) {
+    return (
+      <Link href={`/vendors/${item.vendorId}`} className="text-ink hover:text-plum hover:underline">
+        {item.vendorName}
+      </Link>
+    );
+  }
+  if (item.vendorName) return <>{item.vendorName}</>;
+  return <span aria-label="No vendor">—</span>;
+}
+
 const modeChip =
   "inline-block rounded-full border border-border px-2.5 py-0.5 text-[11px] text-ink-body";
 
@@ -92,7 +106,9 @@ export function ExpenseTable({ items, onEdit, onDelete, onViewReceipt }: Props) 
                 {forLabel(e)}
               </td>
               {vendors && (
-                <td className="px-4 py-3.5 text-ink-body">{e.vendorId ? "Vendor" : "—"}</td>
+                <td className="max-w-48 px-4 py-3.5 [overflow-wrap:anywhere] text-ink-body">
+                  <VendorCell item={e} />
+                </td>
               )}
               <td className="max-w-56 px-4 py-3.5 [overflow-wrap:anywhere] text-ink-body">
                 {e.paidBy}
@@ -143,6 +159,11 @@ export function ExpenseCards({ items, onEdit, onDelete, onViewReceipt }: Props) 
             <p className="mt-0.5 text-xs [overflow-wrap:anywhere] text-ink-body">
               Paid by {e.paidBy} <span className={`${modeChip} ml-1`}>{MODE_LABELS[e.mode]}</span>
             </p>
+            {e.vendorName && (
+              <p className="mt-0.5 text-xs [overflow-wrap:anywhere] text-ink-body">
+                Vendor: <VendorCell item={e} />
+              </p>
+            )}
           </div>
           {e.hasReceipt && <Receipt item={e} onView={onViewReceipt} />}
           <RowMenu

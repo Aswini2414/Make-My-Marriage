@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/Button";
 import { PlusBoldIcon } from "@/components/icons";
 import { getJson } from "@/lib/api-client";
@@ -11,6 +11,7 @@ import { showingText } from "@/modules/guests/format";
 import {
   clearFilter,
   dropUnknownEvent,
+  dropUnknownVendor,
   type ExpenseFilterState,
   expenseFiltersToQuery,
   exportPath,
@@ -43,25 +44,37 @@ type Props = {
   initial: { list: ExpenseList; filters: ExpenseFilterState; cursors: (string | undefined)[] };
   summary: ExpenseSummary;
   events: { id: string; name: string }[];
+  /** This wedding's vendors, for the filter and the Vendor field. */
+  vendors: { id: string; name: string }[];
+  /**
+   * "Add payment" on a vendor's page: open the Add panel at once with this vendor chosen. The
+   * server has already checked the vendor is this wedding's.
+   */
+  autoAdd?: { vendorId: string };
   payers: string[];
   /** Today in India time, so the server and the browser agree on the default date. */
   today: string;
 };
 
-type Panel = { kind: "add" } | { kind: "edit"; expense: ExpenseItem };
+/** `vendorId` presets the Vendor field: only for the panel an "Add payment" link opened. */
+type Panel = { kind: "add"; vendorId?: string } | { kind: "edit"; expense: ExpenseItem };
 
 /** The Money page, Expenses tab: numbers, filters in the address bar, the log and its panels. */
 export function ExpensesView({
   initial,
   summary: initialSummary,
   events,
+  vendors,
+  autoAdd,
   payers: initialPayers,
   today,
 }: Props) {
   // The summary and the panel always cover the whole wedding: the summary API takes no filters.
   const [summary, setSummary] = useState(initialSummary);
   const [payers, setPayers] = useState(initialPayers);
-  const [panel, setPanel] = useState<Panel>();
+  const [panel, setPanel] = useState<Panel | undefined>(() =>
+    autoAdd ? { kind: "add", vendorId: autoAdd.vendorId } : undefined,
+  );
   const [deleting, setDeleting] = useState<ExpenseItem>();
   const [viewing, setViewing] = useState<ExpenseItem>();
 
@@ -96,13 +109,29 @@ export function ExpensesView({
     toQuery: expenseFiltersToQuery,
     listQuery,
     fromSearch: (search) =>
-      dropUnknownEvent(parseExpenseFilters(new URLSearchParams(search)), events),
+      dropUnknownVendor(
+        dropUnknownEvent(parseExpenseFilters(new URLSearchParams(search)), events),
+        vendors,
+      ),
     none: NO_FILTERS,
     refreshAside,
     idle: !dialogOpen,
     what: "expenses",
   });
   const returnToRef = useFocusReturn(dialogOpen);
+
+  // The "Add payment" link is used once: drop it from the address bar so a reload or going Back
+  // here does not open the panel again (and invite a second payment).
+  useEffect(() => {
+    if (!autoAdd) return;
+    returnToRef.current = "add";
+    const url = new URL(window.location.href);
+    url.searchParams.delete("addExpense");
+    url.searchParams.delete("vendorId");
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+    // Once, for the page as the server rendered it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openPanel = (next: Panel, from: string) => {
     returnToRef.current = from;
@@ -145,6 +174,7 @@ export function ExpensesView({
             query={query}
             filters={filters}
             events={events}
+            vendors={vendors}
             payers={payers}
             today={today}
             onQuery={changeQuery}
@@ -224,6 +254,8 @@ export function ExpensesView({
         <ExpenseDrawer
           expense={panel.kind === "edit" ? panel.expense : undefined}
           events={events}
+          vendors={vendors}
+          defaultVendorId={panel.kind === "add" ? panel.vendorId : undefined}
           payers={payers}
           today={today}
           onClose={() => setPanel(undefined)}

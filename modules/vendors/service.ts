@@ -13,6 +13,7 @@ import { Vendor } from "./model";
 import {
   type CreateVendorInput,
   isVendorCategory,
+  MAX_VENDORS,
   type UpdateVendorInput,
   VENDOR_CATEGORIES,
   VENDOR_STATUSES,
@@ -90,7 +91,10 @@ async function paidTotals(
 }
 
 export async function toVendorItems(wid: Types.ObjectId, docs: VendorDoc[]): Promise<VendorItem[]> {
-  const [paid, events] = await Promise.all([
+  const sharedIds = docs.flatMap((d) =>
+    d.sharedWithCommunity && d.sharedVendorId ? [d.sharedVendorId] : [],
+  );
+  const [paid, events, sharedByOthers] = await Promise.all([
     paidTotals(
       wid,
       docs.map((d) => d._id),
@@ -99,7 +103,16 @@ export async function toVendorItems(wid: Types.ObjectId, docs: VendorDoc[]): Pro
       wid,
       docs.flatMap((d) => d.eventIds),
     ),
+    // Only a yes or no: the entries that some other wedding also shares (never which wedding).
+    sharedIds.length
+      ? Vendor.distinct("sharedVendorId", {
+          sharedVendorId: { $in: sharedIds },
+          sharedWithCommunity: true,
+          weddingId: { $ne: wid },
+        })
+      : Promise.resolve([]),
   ]);
+  const others = new Set(sharedByOthers.map(String));
   return docs.map((d) => {
     const paidPaise = paid.get(String(d._id)) ?? 0;
     return {
@@ -120,6 +133,9 @@ export async function toVendorItems(wid: Types.ObjectId, docs: VendorDoc[]): Pro
       eventNames: d.eventIds.flatMap((id) => events.get(String(id)) ?? []),
       sharedWithCommunity: d.sharedWithCommunity,
       ...(d.sharedVendorId ? { sharedVendorId: String(d.sharedVendorId) } : {}),
+      ...(d.sharedWithCommunity && d.sharedVendorId
+        ? { otherCouplesShare: others.has(String(d.sharedVendorId)) }
+        : {}),
       paidPaise,
       ...(d.quotePaise ? { leftToPayPaise: Math.max(0, d.quotePaise - paidPaise) } : {}),
     };
@@ -168,11 +184,19 @@ export async function getVendor(weddingId: string, id: string): Promise<VendorDe
       .lean(),
     Expense.countDocuments({ weddingId: wid, vendorId: doc._id }),
   ]);
+  const names = await eventNames(
+    wid,
+    expenses.flatMap((e) => (e.eventId ? [e.eventId] : [])),
+  );
   const linked: VendorExpense[] = expenses.map((e) => ({
     id: String(e._id),
     date: e.date,
     amountPaise: e.amountPaise,
     category: e.category as ExpenseCategory,
+    ...(e.eventId && names.get(String(e.eventId))
+      ? { eventName: names.get(String(e.eventId)) }
+      : {}),
+    ...(e.note ? { note: e.note } : {}),
     ...(e.description ? { description: e.description } : {}),
     paidBy: e.paidBy,
     mode: e.mode as PaymentMode,
@@ -365,6 +389,18 @@ export async function shareVendor(
     await release();
     throw err;
   }
+}
+
+/** Every vendor's id and name by name, for the Money page's Vendor field and filter. */
+export async function vendorChoices(weddingId: string): Promise<{ id: string; name: string }[]> {
+  await connectDb();
+  const docs = await Vendor.find({ weddingId: toObjectId(weddingId) })
+    .collation({ locale: "en", strength: 2 })
+    .sort({ name: 1, _id: 1 })
+    .limit(MAX_VENDORS)
+    .select("name")
+    .lean<{ _id: Types.ObjectId; name: string }[]>();
+  return docs.map((d) => ({ id: String(d._id), name: d.name }));
 }
 
 export async function vendorSummary(weddingId: string): Promise<VendorSummary> {

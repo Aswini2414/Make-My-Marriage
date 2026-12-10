@@ -22,6 +22,7 @@ type Props = {
   query: string;
   filters: ExpenseFilterState;
   events: { id: string; name: string }[];
+  vendors?: { id: string; name: string }[];
   payers: string[];
   /** Today (India time), for the date pickers. */
   today: string;
@@ -38,6 +39,7 @@ export function ExpenseFilters({
   query,
   filters,
   events,
+  vendors = [],
   payers,
   today,
   onQuery,
@@ -48,7 +50,7 @@ export function ExpenseFilters({
   // A payer in the address bar that no expense uses any more still shows as chosen.
   const payerOptions =
     filters.paidBy && !payers.includes(filters.paidBy) ? [...payers, filters.paidBy] : payers;
-  const chips = filterChips(filters, events);
+  const chips = filterChips(filters, events, vendors);
   return (
     <div className="flex flex-col gap-3" role="search" aria-label="Filter expenses">
       <div className="grid grid-cols-2 gap-2 lg:flex lg:items-center lg:gap-3">
@@ -78,6 +80,16 @@ export function ExpenseFilters({
           options={[
             { value: "", label: "All events" },
             ...events.map((e) => ({ value: e.id, label: e.name })),
+          ]}
+        />
+        <InlineSelect
+          tall
+          label="Vendor:"
+          value={filters.vendorId ?? ""}
+          onChange={(vendorId) => onChange({ vendorId: vendorId || undefined })}
+          options={[
+            { value: "", label: "All vendors" },
+            ...vendors.map((v) => ({ value: v.id, label: v.name })),
           ]}
         />
         <InlineSelect

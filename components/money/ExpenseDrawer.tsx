@@ -14,6 +14,7 @@ import { patchJson, postJson } from "@/lib/api-client";
 import { formatPaise } from "@/lib/money";
 import {
   emptyForm,
+  KEPT_VENDOR,
   type ExpenseFormValues,
   formFromExpense,
   sameForm,
@@ -38,6 +39,10 @@ type Props = {
   /** The expense being edited, or undefined to add a new one. */
   expense?: ExpenseItem;
   events: { id: string; name: string }[];
+  /** This wedding's vendors, for the Vendor field. */
+  vendors?: { id: string; name: string }[];
+  /** The vendor to choose when adding (from "Add payment" on a vendor's page). */
+  defaultVendorId?: string;
   /** Names already used in "paid by". */
   payers: string[];
   /** Today, India time (from the server). */
@@ -52,6 +57,7 @@ const SHOWN_FIELDS = [
   "date",
   "category",
   "eventId",
+  "vendorId",
   "paidBy",
   "mode",
   "note",
@@ -64,6 +70,8 @@ const label = "mb-2 block text-[11px] font-semibold tracking-wider text-ink-seco
 export function ExpenseDrawer({
   expense,
   events,
+  vendors = [],
+  defaultVendorId,
   payers,
   today,
   onSaved,
@@ -71,12 +79,23 @@ export function ExpenseDrawer({
   onClose,
 }: Props) {
   const editing = !!expense;
-  const [initial] = useState(() => (expense ? formFromExpense(expense) : emptyForm(today)));
+  const [initial] = useState(() =>
+    expense ? formFromExpense(expense) : emptyForm(today, defaultVendorId),
+  );
   const [values, setValues] = useState<ExpenseFormValues>(initial);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<string>();
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLFormElement>(null);
+  // With a long list a native select is hard to use, so a search box narrows it by name.
+  const [vendorSearch, setVendorSearch] = useState("");
+  const wanted = vendorSearch.trim().toLowerCase();
+  const vendorOptions = vendors
+    .filter((v) => v.id === values.vendorId || !wanted || v.name.toLowerCase().includes(wanted))
+    .map((v) => ({ value: v.id, label: v.name }));
+  // A deleted vendor's kept name stays a choice until it is changed, so it can be cleared.
+  const keptName = initial.vendorId === KEPT_VENDOR ? expense?.vendorName : undefined;
+  if (keptName) vendorOptions.unshift({ value: KEPT_VENDOR, label: `${keptName} (deleted)` });
 
   const receipt = useReceiptUpload();
   const [removing, setRemoving] = useState(false);
@@ -126,8 +145,12 @@ export function ExpenseDrawer({
     }
     setErrors({});
     setBusy(true);
+    const payload = toPayload(values, editing);
+    // An unchanged vendor is not sent: saving a note must not drop the name an expense keeps
+    // after its vendor was deleted.
+    if (editing && values.vendorId === initial.vendorId) delete payload.vendorId;
     const body = {
-      ...toPayload(values, editing),
+      ...payload,
       ...(receipt.upload.status === "done"
         ? { receiptFileId: receipt.upload.fileId }
         : removing
@@ -266,19 +289,46 @@ export function ExpenseDrawer({
             />
           </div>
 
-          {/* Vendors arrive in Phase 6. Until then the field is shown empty and nothing is sent. */}
-          <Select
-            id="vendor"
-            caps
-            optional
-            label="Vendor"
-            placeholder="No vendors yet"
-            value=""
-            disabled
-            onChange={() => {}}
-            options={[]}
-            hint="Add vendors on the Vendors page"
-          />
+          {vendorOptions.length === 0 && !wanted ? (
+            <Select
+              id="vendorId"
+              caps
+              optional
+              label="Vendor"
+              placeholder="No vendors yet"
+              value=""
+              disabled
+              onChange={() => {}}
+              options={[]}
+              hint="Add vendors on the Vendors page"
+            />
+          ) : (
+            <div className="flex flex-col gap-2">
+              {vendors.length > 8 && (
+                <TextField
+                  id="vendorSearch"
+                  caps
+                  label="Search vendors"
+                  type="search"
+                  placeholder="Type a vendor's name"
+                  autoComplete="off"
+                  value={vendorSearch}
+                  onChange={(e) => setVendorSearch(e.target.value)}
+                />
+              )}
+              <Select
+                id="vendorId"
+                caps
+                optional
+                label="Vendor"
+                placeholder="No vendor"
+                value={values.vendorId}
+                onChange={(e) => change({ vendorId: e.target.value })}
+                options={vendorOptions}
+                error={errors.vendorId}
+              />
+            </div>
+          )}
 
           <div>
             <TextField

@@ -690,6 +690,44 @@ describe("the shared directory", () => {
     );
   });
 
+  it("tells the delete dialog whether another couple shares the same business", async () => {
+    const a = await setup();
+    const b = await setup();
+    const alone = await vendor(a.userId, { sharedWithCommunity: true });
+    expect((await get(a.userId, alone.id)).otherCouplesShare).toBe(false);
+    const theirs = await vendor(b.userId, { sharedWithCommunity: true });
+    expect((await get(a.userId, alone.id)).otherCouplesShare).toBe(true);
+    expect((await get(b.userId, theirs.id)).otherCouplesShare).toBe(true);
+    // A copy that is not shared, and a vendor that is not shared, carry no flag at all.
+    const c = await setup();
+    const copy = (await (await addEntry(c.userId, alone.sharedVendorId!)).json())
+      .vendor as VendorItem;
+    expect(copy).not.toHaveProperty("otherCouplesShare");
+    const plain = await vendor(a.userId, { name: "Plain", phone: undefined });
+    expect(plain).not.toHaveProperty("otherCouplesShare");
+    // The list carries it too, and it never names anyone.
+    const text = JSON.stringify(
+      await (await send(listRoute, "/api/vendors", { userId: a.userId })).json(),
+    );
+    expect(text).not.toContain(String(b.weddingId));
+    // After the other couple stops sharing, it is false again.
+    await patch(b.userId, theirs.id, { sharedWithCommunity: false });
+    expect((await get(a.userId, alone.id)).otherCouplesShare).toBe(false);
+  });
+
+  it("gives each linked expense its event and note", async () => {
+    const s = await setup();
+    const haldi = await s.event("Haldi");
+    const v = await vendor(s.userId);
+    await addExpense(s.userId, { vendorId: v.id, eventId: haldi, note: "Advance booking" });
+    await addExpense(s.userId, { vendorId: v.id, date: "2027-01-05" });
+    const one = await get(s.userId, v.id);
+    const withEvent = one.expenses.find((e) => e.eventName);
+    expect(withEvent).toMatchObject({ eventName: "Haldi", note: "Advance booking" });
+    const plain = one.expenses.find((e) => !e.eventName)!;
+    expect(plain).not.toHaveProperty("note");
+  });
+
   it("answers 404 for an entry that does not exist", async () => {
     const s = await setup();
     const ghost = String(new Types.ObjectId());

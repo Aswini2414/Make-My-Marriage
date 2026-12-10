@@ -117,7 +117,7 @@ describe("form validation", () => {
 });
 
 describe("the request body", () => {
-  it("never carries a vendor, and leaves empty optional fields out when adding", () => {
+  it("leaves empty optional fields and the vendor out when adding", () => {
     const body = toPayload(valid, false);
     expect(body).not.toHaveProperty("vendorId");
     expect(JSON.parse(JSON.stringify(body))).toEqual({
@@ -133,7 +133,9 @@ describe("the request body", () => {
     const body = toPayload({ ...valid, eventId: "", note: "  " }, true);
     expect(body.eventId).toBeNull();
     expect(body.note).toBeNull();
-    expect(body).not.toHaveProperty("vendorId");
+    // "No vendor" is sent as null, which clears one; a chosen vendor is sent as its id.
+    expect(body.vendorId).toBeNull();
+    expect(toPayload({ ...valid, vendorId: "v".repeat(24) }, false).vendorId).toBe("v".repeat(24));
   });
 
   it("round-trips an expense through the form", () => {

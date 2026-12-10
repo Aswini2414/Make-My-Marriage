@@ -25,6 +25,11 @@ export type VendorItem = {
   sharedWithCommunity: boolean;
   /** Set when the vendor is published, and when it was copied from the directory. */
   sharedVendorId?: string;
+  /**
+   * Only on a vendor this wedding shares: whether at least one other wedding also shares the same
+   * directory entry. Just a yes or no, so the delete dialog knows if the entry would go too.
+   */
+  otherCouplesShare?: boolean;
   /** The total of expenses linked to this vendor. */
   paidPaise: number;
   /** The quote minus what is paid, never below 0. Only when there is a quote. */
@@ -36,6 +41,8 @@ export type VendorExpense = {
   date: string;
   amountPaise: number;
   category: ExpenseCategory;
+  eventName?: string;
+  note?: string;
   description?: string;
   paidBy: string;
   mode: PaymentMode;

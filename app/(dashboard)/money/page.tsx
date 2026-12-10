@@ -3,8 +3,15 @@ import { ExpensesView } from "@/components/money/ExpensesView";
 import { todayIST } from "@/lib/dates";
 import { pageMember } from "@/lib/page-access";
 import { listEvents } from "@/modules/events/service";
+import { vendorChoices } from "@/modules/vendors/service";
 import { walkToPage } from "@/modules/guests/format";
-import { dropUnknownEvent, PAGE_SIZE, parseExpenseFilters } from "@/modules/money/format";
+import {
+  dropUnknownEvent,
+  dropUnknownVendor,
+  PAGE_SIZE,
+  parseExpenseFilters,
+  resolveAutoAdd,
+} from "@/modules/money/format";
 import { listExpensesQuery } from "@/modules/money/schema";
 import { expenseSummary, listExpenses, listPayers } from "@/modules/money/service";
 import type { ExpenseList } from "@/modules/money/types";
@@ -23,18 +30,23 @@ export default async function MoneyPage({ searchParams }: PageProps<"/money">) {
     if (first !== undefined) params.set(key, first);
   }
 
-  const [events, summary, payers] = await Promise.all([
+  const [events, summary, payers, vendors] = await Promise.all([
     listEvents(wedding.id),
     expenseSummary(wedding.id),
     listPayers(wedding.id),
+    vendorChoices(wedding.id),
   ]);
-  const asked = dropUnknownEvent(parseExpenseFilters(params), events);
+  const asked = dropUnknownVendor(dropUnknownEvent(parseExpenseFilters(params), events), vendors);
+  // "Add payment" on a vendor's page: /money?addExpense=1&vendorId=... opens the Add panel with
+  // that vendor chosen. A vendor that is not this wedding's is ignored: nothing opens.
+  const autoAdd = resolveAutoAdd(params, vendors);
 
   const queryFor = (cursor?: string) =>
     listExpensesQuery.parse({
       q: asked.q,
       category: asked.category,
       eventId: asked.eventId,
+      vendorId: asked.vendorId,
       mode: asked.mode,
       paidBy: asked.paidBy,
       from: asked.from,
@@ -60,6 +72,8 @@ export default async function MoneyPage({ searchParams }: PageProps<"/money">) {
       initial={{ list, cursors, filters: { ...asked, page } }}
       summary={summary}
       events={events.map((e) => ({ id: e.id, name: e.name }))}
+      vendors={vendors}
+      autoAdd={autoAdd}
       payers={payers}
       today={todayIST()}
     />
