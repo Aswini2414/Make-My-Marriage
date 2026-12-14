@@ -89,7 +89,7 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
         {upload.status === "error" ? (
           <div
             role="alert"
-            className="flex size-full flex-col items-center justify-center gap-3 border-error-border bg-error-bg px-6 text-center"
+            className="flex size-full flex-col items-center justify-center gap-3 border border-error-border bg-error-bg px-6 text-center"
           >
             <p className="text-sm text-error">{upload.message}</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
