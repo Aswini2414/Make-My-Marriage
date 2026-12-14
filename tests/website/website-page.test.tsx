@@ -83,6 +83,10 @@ describe("status card", () => {
     await ready();
     expect(screen.getByText("Unpublished")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Open site/ })).not.toBeInTheDocument();
+    // An unpublished site can still be looked at by its members.
+    const preview = screen.getByRole("link", { name: /Preview/ });
+    expect(preview.getAttribute("href")).toMatch(/^\/w\/[a-z0-9-]+\?preview=1$/);
+    expect(preview).toHaveAttribute("target", "_blank");
     expect(screen.queryByRole("button", { name: /Copy link/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Publish site" })).toBeInTheDocument();
   });

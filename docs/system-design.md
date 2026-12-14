@@ -58,7 +58,7 @@ Photos are the one exception to everything going through the app. They upload st
 | Page | How it renders | Why |
 | --- | --- | --- |
 | Landing page (`/`) | Static, rebuilt once a day | Visitors who aren't logged in. It explains the product and links to sign-up and login |
-| Wedding website | On the server | Loads fast and shows a proper link preview when shared. Marked `noindex` so search engines skip it |
+| Wedding website | On the server, for every request | Loads fast and shows a proper link preview when shared. Marked `noindex` so search engines skip it. The only browser script of ours is the live-stream play button |
 | Guest invitation and RSVP page | On the server, using the token in the link | No login needed, and the guest sees only their own events |
 | QR upload page | On the server for the shell, then in the browser for uploads | Uploading and compressing happen in the browser |
 | Dashboard and modules | In the browser, behind login | Interactive pages with forms, filters and tables |
@@ -408,6 +408,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 - **Input** is validated by Zod on every route. Mongoose is set to `strictQuery` so unexpected fields are ignored.
 - **Uploads** are limited to image types for photos and receipts, with size checks before signed URLs are issued.
 - **Security headers** set in `next.config`: Content-Security-Policy, X-Frame-Options and Referrer-Policy.
+- **The website page** (`app/w/[slug]`, components in `components/site/`) calls the website service directly (`modules/website/page-data.ts`). A member's `?preview=1` of their own unpublished site is decided there, from the session and membership. `GET /api/wedding/website/preview` returns the same data, scoped to the member's wedding and never cached by shared caches. `/og/wedding/<theme>` are images built at build time with no wedding data.
 - **The wedding website** sends `noindex` so search engines don't list it, and `robots.txt` also disallows `/w/`, `/i/` and `/u/`. The public routes return a fixed list of fields (no ids, no member, guest, money or vendor data). An unpublished address and an unknown one answer identically. The cover photo is streamed through `GET /api/public/w/:slug/cover`, not redirected, so no storage address, key or signed link is ever sent to a visitor; it is cached for 60 seconds, so an unpublish reaches everyone within a minute.
 - **Secrets** live only in environment variables. Errors returned to the browser never include stack traces.
 - **Deleting a wedding** removes all its documents and every stored object under `<prefix>/weddings/<weddingId>/`.

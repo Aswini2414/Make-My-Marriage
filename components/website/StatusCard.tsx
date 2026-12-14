@@ -84,9 +84,20 @@ export function StatusCard({ website, isAdmin, onChange }: Props) {
         </p>
       )}
       {!website.published && (
-        <p className="mt-3 text-xs leading-relaxed text-ink-secondary">
-          Guests who open this link will see a “not available” message until you publish.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-ink-secondary">
+            Guests who open this link will see a “not available” message until you publish.
+          </p>
+          <a
+            href={`${website.path}?preview=1`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-plum px-4 text-sm font-medium text-plum transition-colors hover:bg-lilac"
+          >
+            Preview
+            <OpenInNewIcon className="size-4" />
+          </a>
+        </div>
       )}
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-lilac pt-4">

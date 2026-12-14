@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 15, 2026 (Phase 7, step 7B: Website settings page) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7B, Website settings page (see `git log`)
+**Last updated:** Dec 15, 2026 (Phase 7, step 7C: the public wedding website) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -16,13 +16,22 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | ✅ Done (5A–5D) |
 | 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
-| 7. Wedding website and live stream | 🟨 In progress (7A backend and 7B settings page done; 7C public site next) |
+| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C); done once checked in the browser |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 7, step 7C (the public `/w/<slug>` site, reading the theme tokens in `modules/website/themes.ts`). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** check `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 7, step 7C: the public wedding website (`/w/<slug>`)
+
+- Four themes from the Stitch screen (Kalyanam and Studio; Jasmine and Blush are our adaptation of each family): hero with the cover or an illustrated scene, the welcome line, events (map link, dress code, "Live now", click-to-play live stream), a gallery heading when sharing is on, footer. Code in `components/site/`, page in `app/w/[slug]`.
+- One "not available" page (HTTP 404) for unknown and unpublished; link preview tags with a default image per theme (`app/og/wedding/[theme]`); `?preview=1` for members, with a Preview link on `/website`; `?theme=` in development only.
+- The one backend addition: `GET /api/wedding/website/preview`. Tests in `tests/site/`.
+- **Manual test fixes:** a very long unbroken name or event name no longer makes the page scroll sideways; a Studio or Blush site with no events no longer shows two lines above the footer.
+- **Code review fixes:** long first names are no longer split mid-word on Studio and Blush at laptop widths; the Website page's preview uses readable colours (Blush was nearly invisible); no doubled divider on an empty Kalyanam or Jasmine site; flower colours moved to `themes.ts`; the site's icons are Material Symbols from `components/icons.tsx`.
+- Not matched to the design: no city (none is stored), so the date only; no "Share your photos" button or photo grid until Phase 8; gold and sage text darkened to pass AA; Studio names are in Newsreader (the design drew Inter); a drawn play button, no YouTube thumbnail; the "not available" page is the same neutral one for every theme.
 
 ### Phase 7, step 7B: the Website settings page (`/website`)
 
@@ -501,7 +510,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-Phases 7B–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money, Vendors (My vendors and Find vendors) and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
+Phases 8–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money, Vendors (My vendors and Find vendors) and Members is still a placeholder heading, and so is the public page `/u`.
 
 ## Decisions made during the build
 
@@ -509,6 +518,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 15, 2026 | **Public wedding website (7C).** (1) The hero and link preview show the date only: no city is stored. (2) Jasmine headings are Cormorant Garamond; Studio and Blush are Newsreader, without capitals (replaces the 7B choices). (3) Each theme has darker `accentText` and `muted` colours so text passes AA; the design's gold and sage stay for rules and ornaments. (4) The "Live now" badge (PRD) is shown. (5) The only client component is the live-stream play button. (6) Gallery on shows a heading and "Photos are coming soon." (7) Adding the website link to invitation emails is left as a separate change. |
 | Dec 15, 2026 | **Website settings page (7B).** The page loads its data in the browser (skeleton and retry) instead of on the server, so its error and loading states are real. Theme palettes and heading fonts live in `modules/website/themes.ts`. The gallery switch is one constant, `GALLERY_SHARING_AVAILABLE`, to flip in Phase 8. Leaving a page with unsaved edits is caught for link clicks and tab close only. A theme picked but not saved survives other cards saving. A failed or rate-limited address check is not remembered: "Check again" asks once more. `npm run db:migrate-themes` sets weddings that still hold an old theme name (classic, floral, modern, royal) to `kalyanam`; it is optional, since reads already show `kalyanam`. A changed address stays free at once (see the 7A decisions): no hold on the old one. |
 | Dec 14, 2026 | **Wedding website backend (7A).** (1) Themes are `kalyanam`, `jasmine`, `studio`, `blush` (default `kalyanam`); the old names (classic, floral, modern, royal) read as `kalyanam`, so no migration. (2) The website address, publish and unpublish are Admin only; theme, cover, live links and the gallery toggle are Admin or Manager. PRD roles section and api-design updated. (3) YouTube accepts watch, live and youtu.be links only. (4) The live link reuses `events.youtubeLink`; there is no separate `liveStreamUrl`. (5) `weddings.coverPhotoKey` is replaced by `coverFileId`. (6) The cover is streamed through `/api/public/w/:slug/cover`, not redirected, so no storage host or key is ever in a response; the bucket stays private. (7) `robots.txt` now disallows `/api/`, `/w/`, `/i/`, `/u/`; a crawler that obeys it never sees the noindex, so the header and meta tag stay as a second layer. (8) The public payload has no city and no end time (neither exists in the data) and adds event `type` and `isLiveNow` (api-design). (9) A changed address is free at once and the old one does not redirect. (10) `PATCH /api/wedding` no longer accepts slug, theme, websitePublished or galleryEnabled. (11) An event edit that sends back the link already saved keeps it as saved, even if it is in a form the new rules refuse (the public site then shows no stream for it until it is replaced); any different link must pass the new rules. (12) Public reads with no client address are not rate limited (one shared bucket would lock every guest out together). (13) The cover is cached for 60 seconds, not longer, because that is how long an unpublish may take. |
 | Dec 11, 2026 | Phase 6C, manual test fixes: after "Add to my vendors" focus moves to "Open vendor", and after reporting to "Reported. Thank you." (the pressed button disappeared and focus fell to the page top); the directory filters live in the address bar (`?category=&city=&q=`, city always written so a cleared city stays cleared) and are read in the browser, so Back from a vendor page brings them back (Next reuses the first render on Back, so server props were stale); odd address-bar values are cleaned, not sent to the API. Code-review fixes: Load more ignores a cursor that belongs to older filters; "Open vendor" picks up the vendor id from a later load; the first load is not delayed in dev strict mode. Checked in Chrome with throwaway entries (removed afterwards): Load more to the end with no duplicates, markup in a name shown as text, `javascript:` and `http:` links not rendered, brackets in the name search, lower-case city, offline error and retry, add and report offline, header Add vendor with sharing (shows as In your vendors), Escape and focus return, 320 to 1280px. |
@@ -591,7 +601,9 @@ Approved changes or choices not obvious from the design docs. Newest first.
 - **Invitation page and server logs:** the guest's link is a path (`/i/<token>`). Our own code never logs it (`redactPath`), but the platform's request log (`next dev` in the terminal, Vercel's request logs) shows request paths, so treat those logs as sensitive. Next's page payload also repeats the address segment, which the browser already has. A rate-limited visitor (20 unknown links in 15 minutes) sees a calm "Too many attempts" page with status 200.
 
 - Run Vitest from a path whose drive letter matches the project's (`cd E:/...`, not `cd e:/...`): with the other case it loads two copies of itself and every test file fails with "Vitest failed to find the runner".
-- Invitation emails carry no wedding-website link until Phase 7 builds the site.
+- Invitation emails still carry no wedding-website link, though the site now exists; the template takes `websiteUrl`.
+- Link previews: WhatsApp may skip a large cover image (there is no resizer), and Twitter obeys `robots.txt`, so it will not fetch a cover under `/api/`.
+- Instrument Serif is preloaded by the root layout, so the website downloads it although no theme uses it.
 - The test suite starts an in-memory MongoDB, which can exceed Vitest's default 10 s hook timeout on a slow machine. If `beforeAll` times out, run `npx vitest run --hookTimeout=120000 --testTimeout=60000`.
 - Reset emails can't be received locally until `GMAIL_USER` and `GMAIL_APP_PASSWORD` are set in `.env.local`. The reset link is deliberately never logged (CLAUDE.md: never log a token).
 - The reset link's token stays in the address bar while the page is open. Removing it would make a page refresh show "link expired", so it was left as is.

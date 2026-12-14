@@ -158,6 +158,7 @@ Vendors are found in two ways at no cost. No Google Cloud account or API is used
 - No RSVP, guest list, headcounts, contact details or money information. RSVP happens only through each guest's personal invitation link.
 - Anyone with the link can view it. It's hidden from search engines, and Admins can unpublish it.
 - 3 to 4 themes to choose from, with traditional and modern styles.
+- Admins and Managers can preview the website before it is published. Visitors see a "not available" page until then.
 
 ### 7. Live streaming
 

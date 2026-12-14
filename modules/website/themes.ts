@@ -1,4 +1,4 @@
-import { THEMES, type Theme } from "@/modules/weddings/schema";
+import { THEMES, type Theme, toTheme } from "@/modules/weddings/schema";
 
 // The look of each wedding website theme: one place for the palettes and heading fonts, used by
 // the theme tiles and the preview on the Website page, and by the public pages in 7C. No
@@ -15,7 +15,14 @@ export type ThemePalette = {
   secondary: string;
   /** A tinted panel (cards, the cover's placeholder). */
   soft: string;
+  /** Small labels in colour (dress code, dates): dark enough to read on `page` and `soft`. */
+  accentText: string;
+  /** Quieter running text, also readable on `page` and `soft`. */
+  muted: string;
 };
+
+/** The garlands' flowers: the same in both themes that have one, as the design draws them. */
+export const FLOWER_COLOURS = { marigold: "#E69F28", jasmine: "#FFFDF6" } as const;
 
 export type ThemeLook = {
   label: string;
@@ -25,13 +32,10 @@ export type ThemeLook = {
   /** A CSS font-family stack. The font files are loaded by the page that uses it. */
   headingFont: string;
   headingStyle: "normal" | "italic";
-  /** Studio sets its names in spaced capitals. */
-  uppercaseHeadings: boolean;
 };
 
 const CORMORANT = 'var(--font-cormorant), Georgia, "Times New Roman", serif';
-const INSTRUMENT = 'var(--font-instrument-serif), Georgia, "Times New Roman", serif';
-const INTER = "var(--font-inter), ui-sans-serif, system-ui, sans-serif";
+const NEWSREADER = 'var(--font-newsreader), Georgia, "Times New Roman", serif';
 
 export const THEME_LOOKS: Record<Theme, ThemeLook> = {
   kalyanam: {
@@ -43,10 +47,11 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       accent: "#B8914F",
       secondary: "#2F4A3A",
       soft: "#F3E9DA",
+      accentText: "#2F4A3A",
+      muted: "#73404B",
     },
     headingFont: CORMORANT,
     headingStyle: "normal",
-    uppercaseHeadings: false,
   },
   jasmine: {
     label: "Jasmine",
@@ -57,10 +62,11 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       accent: "#B8914F",
       secondary: "#5C7A66",
       soft: "#EEF1E8",
+      accentText: "#4A6653",
+      muted: "#4F6354",
     },
-    headingFont: INSTRUMENT,
+    headingFont: CORMORANT,
     headingStyle: "normal",
-    uppercaseHeadings: false,
   },
   studio: {
     label: "Studio",
@@ -71,10 +77,11 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       accent: "#C8A97E",
       secondary: "#6B6474",
       soft: "#F4F1EC",
+      accentText: "#556B55",
+      muted: "#5F5A66",
     },
-    headingFont: INTER,
+    headingFont: NEWSREADER,
     headingStyle: "normal",
-    uppercaseHeadings: true,
   },
   blush: {
     label: "Blush",
@@ -85,10 +92,11 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       accent: "#8FA58F",
       secondary: "#F2D4C4",
       soft: "#F6E3D8",
+      accentText: "#4F6650",
+      muted: "#655353",
     },
-    headingFont: CORMORANT,
-    headingStyle: "italic",
-    uppercaseHeadings: false,
+    headingFont: NEWSREADER,
+    headingStyle: "normal",
   },
 };
 
@@ -100,4 +108,13 @@ export const THEME_LIST: { id: Theme; look: ThemeLook }[] = THEMES.map((id) => (
 /** The look for a theme name, with an unknown name read as the default, like the server does. */
 export function lookFor(theme: string): ThemeLook {
   return THEME_LOOKS[theme as Theme] ?? THEME_LOOKS.kalyanam;
+}
+
+/**
+ * The theme to draw. Outside production, `?theme=` tries another one on a real site without
+ * saving it; in production the address can't change the look.
+ */
+export function shownTheme(saved: string, asked: string | undefined, production: boolean): Theme {
+  if (!production && asked && (THEMES as readonly string[]).includes(asked)) return asked as Theme;
+  return toTheme(saved);
 }

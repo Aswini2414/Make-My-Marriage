@@ -17,9 +17,6 @@ export function headingStyle(look: ThemeLook, size?: string) {
     fontStyle: look.headingStyle,
     color: look.palette.text,
     fontSize: size,
-    ...(look.uppercaseHeadings
-      ? { textTransform: "uppercase" as const, letterSpacing: "0.12em" }
-      : {}),
   };
 }
 

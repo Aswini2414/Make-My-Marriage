@@ -138,3 +138,28 @@
     cursor: not-allowed;
   }
 }
+
+/* The public wedding website (components/site). Its colours come from the theme's variables. */
+.site :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+/* Motion only for people who have not asked for less of it. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.site) {
+    scroll-behavior: smooth;
+  }
+  .site-fade {
+    animation: site-fade 1.2s ease-out both;
+  }
+}
+
+@keyframes site-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

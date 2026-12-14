@@ -43,14 +43,14 @@ export function PreviewCard({ couple, theme, coverUrl, events }: Props) {
         <div className="px-4 py-5 text-center">
           <p
             className="text-[10px] font-medium tracking-[0.14em] uppercase"
-            style={{ color: p.accent }}
+            style={{ color: p.accentText }}
           >
             {formatDate(couple.weddingDate)}
           </p>
           <p className="mt-1.5 leading-tight" style={headingStyle(look, "22px")}>
             {couple.brideName} &amp; {couple.groomName}
           </p>
-          <p className="mt-2 text-[11px] leading-snug" style={{ color: p.secondary }}>
+          <p className="mt-2 text-[11px] leading-snug" style={{ color: p.muted }}>
             We would love to celebrate with you
           </p>
           {events.length > 0 && (
@@ -65,7 +65,7 @@ export function PreviewCard({ couple, theme, coverUrl, events }: Props) {
                   style={{ color: p.text }}
                 >
                   <span className="truncate">{event.name}</span>
-                  <span className="shrink-0" style={{ color: p.secondary }}>
+                  <span className="shrink-0" style={{ color: p.muted }}>
                     {formatDayMonth(event.date)}
                   </span>
                 </li>

@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import type { Types } from "mongoose";
 import { connectDb } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
-import { getObjectBytes } from "@/lib/storage";
+import { toObjectId } from "@/lib/ids";
+import { createDownloadUrl, getObjectBytes } from "@/lib/storage";
 import { Event } from "@/modules/events/model";
 import { FileRecord } from "@/modules/files/model";
 import { Wedding } from "@/modules/weddings/model";
@@ -52,7 +53,7 @@ async function publishedWedding(rawSlug: string) {
   if (!parsed.success || parsed.data !== rawSlug) throw notFoundError();
   await connectDb();
   const wedding = await Wedding.findOne({ slug: parsed.data, websitePublished: true })
-    .select("slug brideName groomName weddingDate theme galleryEnabled coverFileId")
+    .select(SITE_FIELDS)
     .lean();
   if (!wedding) throw notFoundError();
   return wedding;
@@ -75,23 +76,20 @@ async function coverRecord(wedding: { _id: Types.ObjectId; coverFileId?: Types.O
 const httpsOnly = (link: string | null | undefined) =>
   link && /^https:\/\//i.test(link) ? link : undefined;
 
-export async function getPublicWebsite(
-  rawSlug: string,
-  now: Date = new Date(),
+const SITE_FIELDS = "slug brideName groomName weddingDate theme galleryEnabled coverFileId";
+
+type SiteWedding = NonNullable<Awaited<ReturnType<typeof publishedWedding>>>;
+
+/** The one mapping from stored records to what a visitor sees, for the public and preview reads. */
+async function buildSite(
+  wedding: SiteWedding,
+  coverUrl: string | null,
+  now: Date,
 ): Promise<PublicWebsite> {
-  const wedding = await publishedWedding(rawSlug);
-  const [events, cover] = await Promise.all([
-    Event.find({ weddingId: wedding._id })
-      .select("name type date time venueName address dressCode mapLink youtubeLink")
-      .sort({ date: 1, time: 1, _id: 1 })
-      .lean(),
-    coverRecord(wedding),
-  ]);
-  // The version in the address changes with the file, so a new photo gets past caches; it is a
-  // hash, so the file's id never leaves the server.
-  const version = cover
-    ? createHash("sha256").update(String(wedding.coverFileId)).digest("hex").slice(0, 10)
-    : undefined;
+  const events = await Event.find({ weddingId: wedding._id })
+    .select("name type date time venueName address dressCode mapLink youtubeLink")
+    .sort({ date: 1, time: 1, _id: 1 })
+    .lean();
   return {
     wedding: {
       brideName: wedding.brideName,
@@ -99,7 +97,7 @@ export async function getPublicWebsite(
       weddingDate: wedding.weddingDate,
       theme: toTheme(wedding.theme),
       galleryEnabled: wedding.galleryEnabled,
-      coverUrl: version ? `/api/public/w/${wedding.slug}/cover?v=${version}` : null,
+      coverUrl,
     },
     events: events.map((e) => {
       const embed = embedUrlFor(e.youtubeLink);
@@ -118,6 +116,40 @@ export async function getPublicWebsite(
       };
     }),
   };
+}
+
+export async function getPublicWebsite(
+  rawSlug: string,
+  now: Date = new Date(),
+): Promise<PublicWebsite> {
+  const wedding = await publishedWedding(rawSlug);
+  const cover = await coverRecord(wedding);
+  // The version in the address changes with the file, so a new photo gets past caches; it is a
+  // hash, so the file's id never leaves the server.
+  const version = cover
+    ? createHash("sha256").update(String(wedding.coverFileId)).digest("hex").slice(0, 10)
+    : undefined;
+  return buildSite(
+    wedding,
+    version ? `/api/public/w/${wedding.slug}/cover?v=${version}` : null,
+    now,
+  );
+}
+
+/**
+ * A member's own website, published or not. `weddingId` must come from the session. The same
+ * shape as the public answer; the cover is a short-lived signed link, because the public cover
+ * address answers only for a published site.
+ */
+export async function getPreviewWebsite(
+  weddingId: string,
+  now: Date = new Date(),
+): Promise<PublicWebsite> {
+  await connectDb();
+  const wedding = await Wedding.findById(toObjectId(weddingId)).select(SITE_FIELDS).lean();
+  if (!wedding) throw notFoundError();
+  const cover = await coverRecord(wedding);
+  return buildSite(wedding, cover ? await createDownloadUrl(cover.objectKey) : null, now);
 }
 
 /** The cover photo's bytes for a published website. No object key leaves this function. */

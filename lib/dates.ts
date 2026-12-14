@@ -120,3 +120,9 @@ export function dateTileParts(date: string): { day: string; month: string; weekd
   const d = atNoonUtc(date);
   return { day: dayNumber.format(d), month: monthShort.format(d), weekday: weekdayShort.format(d) };
 }
+
+/** "Sat 13 Feb 2027, 10:00 AM": an event's date and Indian wall-clock time, as the site shows it. */
+export function formatEventWhen(date: string, time: string): string {
+  const { weekday, day, month } = dateTileParts(date);
+  return `${weekday} ${day} ${month} ${date.slice(0, 4)}, ${formatTime12(time)}`;
+}

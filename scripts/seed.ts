@@ -301,6 +301,12 @@ async function addVendors(
 // public sample video, in the one form the API stores). Safe to run again: it only fills what is
 // missing, so a theme chosen in the dashboard stays.
 const SAMPLE_LIVE_LINK = "https://www.youtube.com/watch?v=jfKfPfyJRdk";
+const SAMPLE_EVENT_DETAILS: Record<string, { address?: string; dressCode?: string }> = {
+  Haldi: { address: "Madhapur, Hyderabad", dressCode: "Yellow and pastel" },
+  Mehendi: { dressCode: "Festive" },
+  Muhurtham: { address: "Jubilee Hills, Hyderabad", dressCode: "Traditional silks and kurtas" },
+  Reception: { dressCode: "Formal Indian or western" },
+};
 
 async function addWebsite(weddingId: mongoose.Types.ObjectId): Promise<boolean> {
   const wedding = await Wedding.findById(weddingId).select("theme websitePublished").lean();
@@ -318,7 +324,18 @@ async function addWebsite(weddingId: mongoose.Types.ObjectId): Promise<boolean> 
     { weddingId, name: "Muhurtham", youtubeLink: { $exists: false } },
     { $set: { youtubeLink: SAMPLE_LIVE_LINK } },
   );
-  return changed || live.modifiedCount > 0;
+  // So the site has a dress code and an address to show; anything already there stays.
+  let detailed = 0;
+  for (const [name, set] of Object.entries(SAMPLE_EVENT_DETAILS)) {
+    for (const [field, value] of Object.entries(set)) {
+      const done = await Event.updateOne(
+        { weddingId, name, [field]: { $in: [null, ""] } },
+        { $set: { [field]: value } },
+      );
+      detailed += done.modifiedCount;
+    }
+  }
+  return changed || live.modifiedCount > 0 || detailed > 0;
 }
 
 async function main() {

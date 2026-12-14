@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SiteMessage } from "@/components/site/SiteMessage";
+import { LiveStream } from "@/components/site/LiveStream";
+import { eventMapUrl } from "@/components/site/parts";
+import { WeddingSite } from "@/components/site/WeddingSite";
+import { formatEventWhen } from "@/lib/dates";
+import type { PublicEvent, PublicWebsite } from "@/modules/website/public";
+import { THEMES } from "@/modules/weddings/schema";
+
+// The public website's pages. Data is passed in: no API, no network. next/font only works inside
+// Next's build, so the font module is replaced.
+vi.mock("@/components/site/fonts", () => ({
+  cormorant: { variable: "font-cormorant-test" },
+  newsreader: { variable: "font-newsreader-test" },
+}));
+
+const EMBED = "https://www.youtube-nocookie.com/embed/jfKfPfyJRdk";
+
+const event = (extra: Partial<PublicEvent> = {}): PublicEvent => ({
+  name: "Haldi",
+  type: "Haldi",
+  date: "2027-02-13",
+  time: "10:00",
+  venueName: "Family home",
+  address: "Madhapur, Hyderabad",
+  dressCode: "Yellow and pastel",
+  mapLink: "https://maps.google.com/?q=home",
+  isLiveNow: false,
+  ...extra,
+});
+
+const site = (
+  wedding: Partial<PublicWebsite["wedding"]> = {},
+  events: PublicEvent[] = [event()],
+): PublicWebsite => ({
+  wedding: {
+    brideName: "Radha",
+    groomName: "Krishna",
+    weddingDate: "2027-02-14",
+    theme: "kalyanam",
+    galleryEnabled: false,
+    coverUrl: null,
+    ...wedding,
+  },
+  events,
+});
+
+afterEach(cleanup);
+
+const text = () => document.body.textContent ?? "";
+
+describe.each(THEMES)("the %s theme", (theme) => {
+  it("shows the names, date, events and the one welcome line", () => {
+    render(<WeddingSite site={site({}, [event(), event({ name: "Reception" })])} theme={theme} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Radha &\s*Krishna/);
+    expect(screen.getByText("14 February 2027")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Haldi" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Reception" })).toBeInTheDocument();
+    expect(screen.getAllByText("We would love to celebrate with you")).toHaveLength(1);
+    expect(screen.getAllByText("Sat 13 Feb 2027, 10:00 AM")).toHaveLength(2);
+    expect(screen.getByRole("main")).toBeInTheDocument();
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("Made with Make My Marriage");
+    expect(document.querySelector(`[data-theme="${theme}"]`)).not.toBeNull();
+    // Decorative drawings are hidden from screen readers.
+    for (const svg of document.querySelectorAll("svg")) {
+      expect(svg.closest("[aria-hidden='true']")).not.toBeNull();
+    }
+  });
+
+  it("describes the cover photo by the couple's names and loads it first", () => {
+    render(<WeddingSite site={site({ coverUrl: "/api/public/w/x/cover?v=1" })} theme={theme} />);
+    const img = screen.getByRole("img", { name: "Radha & Krishna" });
+    expect(img).toHaveAttribute("src", "/api/public/w/x/cover?v=1");
+    expect(img).toHaveAttribute("width");
+    expect(img).toHaveAttribute("height");
+    expect(img).toHaveAttribute("fetchpriority", "high");
+  });
+
+  it("draws a scene instead when there is no cover photo", () => {
+    render(<WeddingSite site={site()} theme={theme} />);
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("copes with missing dress code, address, map link and venue", () => {
+    const bare = event({ dressCode: undefined, address: undefined, mapLink: undefined });
+    render(<WeddingSite site={site({}, [{ ...bare, venueName: "" }])} theme={theme} />);
+    expect(text()).not.toContain("Dress code");
+    expect(screen.queryByRole("link", { name: /Open in Maps/ })).not.toBeInTheDocument();
+    expect(text()).not.toMatch(/undefined|null/);
+  });
+
+  // jsdom has no layout, so this pins the class that lets one very long word wrap.
+  it("lets a very long name or event name wrap instead of widening the page", () => {
+    const long = "W".repeat(60);
+    render(<WeddingSite site={site({ groomName: long }, [event({ name: long })])} theme={theme} />);
+    for (const level of [1, 3]) {
+      const heading = screen.getByRole("heading", { level });
+      expect(heading).toHaveClass("[overflow-wrap:anywhere]", "max-w-full");
+      expect(heading).not.toHaveClass("break-words");
+    }
+  });
+
+  it("never stacks two dividers when there are no events", () => {
+    render(<WeddingSite site={site({ galleryEnabled: true }, [])} theme={theme} />);
+    const dividers = document.querySelectorAll("main > div[aria-hidden='true']");
+    expect(dividers.length).toBeLessThanOrEqual(1);
+  });
+
+  it("shows the gallery section only when the gallery is on", () => {
+    const { unmount } = render(<WeddingSite site={site()} theme={theme} />);
+    expect(screen.queryByRole("heading", { name: "Photo gallery" })).not.toBeInTheDocument();
+    unmount();
+    render(<WeddingSite site={site({ galleryEnabled: true })} theme={theme} />);
+    expect(screen.getByRole("heading", { name: "Photo gallery" })).toBeInTheDocument();
+  });
+
+  it("shows Watch live only under an event with a link, loading nothing until a click", async () => {
+    const user = userEvent.setup();
+    render(
+      <WeddingSite
+        site={site({}, [event(), event({ name: "Muhurtham", youtubeEmbedUrl: EMBED })])}
+        theme={theme}
+      />,
+    );
+    expect(screen.getAllByText("Watch live")).toHaveLength(1);
+    expect(screen.getByText("Can't be there? Watch the ceremony live.")).toBeInTheDocument();
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(text()).not.toContain("Live now");
+    await user.click(screen.getByRole("button", { name: /Play the live stream/ }));
+    const frame = document.querySelector("iframe")!;
+    expect(new URL(frame.src).host).toBe("www.youtube-nocookie.com");
+    expect(frame.src).toBe(`${EMBED}?autoplay=1`);
+    expect(frame).toHaveAttribute("title", "Muhurtham of Radha & Krishna");
+    expect(frame).toHaveAttribute("allowfullscreen");
+    expect(frame).toHaveAttribute("loading", "lazy");
+    expect(frame).toHaveFocus();
+  });
+});
+
+describe("the live badge, the banner and links", () => {
+  it("says Live now during the event", () => {
+    render(
+      <WeddingSite
+        site={site({}, [event({ youtubeEmbedUrl: EMBED, isLiveNow: true })])}
+        theme="kalyanam"
+      />,
+    );
+    expect(screen.getByText("Live now")).toBeInTheDocument();
+  });
+
+  it("never puts any other address in a player", () => {
+    for (const bad of [
+      "https://www.youtube.com/embed/jfKfPfyJRdk",
+      "https://www.youtube-nocookie.com.evil.com/embed/jfKfPfyJRdk",
+      `${EMBED}"><script>`,
+      "javascript:alert(1)",
+    ]) {
+      const { container, unmount } = render(<LiveStream embedUrl={bad} title="x" />);
+      expect(container, bad).toBeEmptyDOMElement();
+      unmount();
+    }
+  });
+
+  it("opens the event's map link in a new tab, safely", () => {
+    render(<WeddingSite site={site()} theme="studio" />);
+    const link = screen.getByRole("link", { name: /Open in Maps: Haldi/ });
+    expect(link).toHaveAttribute("href", "https://maps.google.com/?q=home");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("searches Google Maps for the venue when there is no map link", () => {
+    const url = new URL(eventMapUrl(event({ mapLink: undefined }))!);
+    expect(url.origin + url.pathname).toBe("https://www.google.com/maps/search/");
+    expect(url.searchParams.get("query")).toBe("family home, madhapur, hyderabad");
+  });
+
+  it("shows the preview banner with a way back, only in preview", () => {
+    const { unmount } = render(<WeddingSite site={site()} theme="blush" />);
+    expect(screen.queryByText("Preview, not published")).not.toBeInTheDocument();
+    unmount();
+    render(<WeddingSite site={site()} theme="blush" preview />);
+    const banner = screen.getByText("Preview, not published").parentElement!;
+    expect(within(banner).getByRole("link", { name: "Back to Website" })).toHaveAttribute(
+      "href",
+      "/website",
+    );
+  });
+
+  it("formats an event's date and time", () => {
+    expect(formatEventWhen("2027-02-14", "19:05")).toBe("Sun 14 Feb 2027, 7:05 PM");
+    expect(formatEventWhen("2027-02-14", "00:00")).toBe("Sun 14 Feb 2027, 12:00 AM");
+  });
+
+  it("has a calm message page", () => {
+    render(<SiteMessage>This wedding site isn&apos;t available right now.</SiteMessage>);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "This wedding site isn't available right now.",
+    );
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});

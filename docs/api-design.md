@@ -1252,6 +1252,7 @@ The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`
 | PUT | `/api/wedding/website/cover` | Member | Use an uploaded file as the cover photo |
 | DELETE | `/api/wedding/website/cover` | Member | Remove the cover photo |
 | PUT | `/api/wedding/website/live-links/:eventId` | Member | Set or clear one event's YouTube link |
+| GET | `/api/wedding/website/preview` | Member | The member's own site as a visitor would see it, published or not |
 
 "Member" means Admin or Manager. Only Admins can change the address, publish and unpublish; a Manager gets 403 `FORBIDDEN`.
 
@@ -1312,6 +1313,21 @@ Removes the cover and deletes its file. Returns `{ "website": { … } }` (and wo
 - Stored in one normal form, `https://www.youtube.com/watch?v=ID`: a playback time, a playlist or tracking parameter is dropped.
 - Rejected, each with a clear message (400 `VALIDATION_FAILED`, `fields.youtubeLink` or `fields.url`): `http:`, any other host (including look-alikes such as `youtube.com.example.com`), a username, password or port, `embed/` and `shorts/` links, playlists, channels and `@handles`, and a missing or malformed id.
 - The site embeds the video from `https://www.youtube-nocookie.com/embed/ID`. An `embedUrl` is returned wherever a link is returned.
+
+### GET /api/wedding/website/preview
+
+The same shape as `GET /api/public/w/:slug`, for the member's own wedding (taken from the session, never from the address), whether or not it is published. One difference: `coverUrl` is a short-lived signed storage link, because the public cover address answers only for a published site. `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`. 401 without a session, 403 for an account with no wedding.
+
+### The website page `/w/<slug>`
+
+Rendered on the server for every request, so publishing and unpublishing show at once.
+
+- A published site is drawn in its theme, with the same data and rate limit as `GET /api/public/w/:slug`. Over the limit the page asks the visitor to try again in a minute.
+- An unknown address and an unpublished one give the same "This wedding site isn't available right now." page, with HTTP 404 and no hint which it was.
+- `?preview=1` shows a signed-in member (Admin or Manager) their own unpublished site under a "Preview, not published" banner. Everyone else, including a member of another wedding, gets what a visitor gets.
+- `?theme=<name>` tries another theme in development only. Production ignores it.
+- Link preview: title "Priya & Ravi", a description with the wedding date, Open Graph and Twitter tags with absolute addresses built from `APP_URL`. The image is the cover route when there is a cover, otherwise the theme's default at `/og/wedding/<theme>` (names nobody, reads no data). A preview never puts the signed cover link in a tag.
+- Nothing is asked of YouTube until a visitor presses play; only the `youtube-nocookie.com` embed address from the API is ever put in a player.
 
 ## Guest-facing endpoints
 
