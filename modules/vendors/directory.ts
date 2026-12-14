@@ -29,7 +29,7 @@ type EntryDoc = Pick<
 > & { _id: Types.ObjectId };
 
 /** The only shape a directory entry ever leaves the server in. */
-export function toSharedItem(entry: EntryDoc, inMyList: boolean): SharedVendorItem {
+export function toSharedItem(entry: EntryDoc, myVendorId?: string): SharedVendorItem {
   return {
     id: String(entry._id),
     name: entry.name,
@@ -39,25 +39,30 @@ export function toSharedItem(entry: EntryDoc, inMyList: boolean): SharedVendorIt
     ...(entry.mapsLink ? { mapsLink: entry.mapsLink } : {}),
     ...(entry.websiteLink ? { websiteLink: entry.websiteLink } : {}),
     useCount: entry.useCount,
-    inMyList,
+    inMyList: !!myVendorId,
+    ...(myVendorId ? { myVendorId } : {}),
   };
 }
 
 /** The fields read from the database for an item: nothing else is even loaded. */
 const ITEM_FIELDS = "name category city phone mapsLink websiteLink useCount";
 
-/** Most used first, then newest. Hidden entries are not returned. */
+/**
+ * Most used first, then newest. Hidden entries are not returned, and neither are entries this
+ * wedding has reported. Category and city are optional.
+ */
 export async function browseShared(
   weddingId: string,
   query: BrowseSharedQuery,
 ): Promise<SharedVendorList> {
   await connectDb();
   const wid = toObjectId(weddingId);
-  assertCategory(query.category);
+  if (query.category) assertCategory(query.category);
   const match: Record<string, unknown> = {
     hidden: false,
-    category: query.category,
-    city: query.city,
+    reportedByWeddingIds: { $ne: wid },
+    ...(query.category ? { category: query.category } : {}),
+    ...(query.city ? { city: query.city } : {}),
     ...(query.q ? { name: { $regex: escapeRegex(query.q), $options: "i" } } : {}),
   };
   let pageMatch = match;
@@ -75,16 +80,16 @@ export async function browseShared(
     .lean<EntryDoc[]>();
   const page = found.slice(0, query.limit);
   const last = page[page.length - 1];
-  const mine = new Set(
-    (
-      await Vendor.distinct("sharedVendorId", {
-        weddingId: wid,
-        sharedVendorId: { $in: page.map((e) => e._id) },
-      })
-    ).map(String),
-  );
+  // This wedding's own vendors only: their ids are what the "Open vendor" links need.
+  const copies = await Vendor.find({
+    weddingId: wid,
+    sharedVendorId: { $in: page.map((e) => e._id) },
+  })
+    .select("sharedVendorId")
+    .lean();
+  const mine = new Map(copies.map((v) => [String(v.sharedVendorId), String(v._id)]));
   return {
-    items: page.map((e) => toSharedItem(e, mine.has(String(e._id)))),
+    items: page.map((e) => toSharedItem(e, mine.get(String(e._id)))),
     ...(found.length > query.limit && last
       ? { nextCursor: encodeCursor(last.useCount, last._id) }
       : {}),

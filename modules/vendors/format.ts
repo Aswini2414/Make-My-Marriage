@@ -21,6 +21,76 @@ import type { VendorItem } from "./types";
 /** Rows on a page of the list. The API sends every vendor; the pages are cut in the browser. */
 export const PAGE_SIZE = 25;
 
+// ---- the shared directory (Find vendors) ----
+
+/** Directory cards per page, with "Load more". */
+export const DIRECTORY_PAGE_SIZE = 12;
+
+/**
+ * The link, only if it really is https. The API already refuses anything else; this is a second
+ * check, so a bad stored value can never become a `javascript:` or `http:` link on the page.
+ */
+export function safeHttps(link: string | undefined): string | undefined {
+  if (!link) return undefined;
+  try {
+    return new URL(link).protocol === "https:" ? link : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A `tel:` address holding only digits and a leading plus, or nothing. */
+export function telHref(phone: string | undefined): string | undefined {
+  const digits = (phone ?? "").replace(/[^\d+]/g, "").replace(/(?!^)\+/g, "");
+  return /\d{3,}/.test(digits) ? `tel:${digits}` : undefined;
+}
+
+/** Instagram gets the camera icon; every other site the globe. */
+export function linkKind(link: string): "instagram" | "website" {
+  const host = new URL(link).hostname.toLowerCase();
+  return host === "instagram.com" || host.endsWith(".instagram.com") ? "instagram" : "website";
+}
+
+export type DirectoryFilters = { category: string; city: string; q: string };
+
+/** The browse request for these filters, 12 at a time. Empty filters are left out. */
+export function directoryPath(f: DirectoryFilters, cursor?: string): string {
+  const params = new URLSearchParams();
+  if (f.category) params.set("category", f.category);
+  if (f.city.trim()) params.set("city", f.city.trim());
+  if (f.q.trim()) params.set("q", f.q.trim());
+  params.set("limit", String(DIRECTORY_PAGE_SIZE));
+  if (cursor) params.set("cursor", cursor);
+  return `/api/shared-vendors?${params}`;
+}
+
+/**
+ * The directory filters Find vendors last wrote to the address bar, or nothing when it wrote
+ * none (the city is always written). Odd values are cleaned rather than refused.
+ */
+export function directoryFiltersFrom(params: URLSearchParams): DirectoryFilters | undefined {
+  // Control characters are dropped: the API refuses them.
+  const read = (k: string) => params.get(k)?.replace(/[\u0000-\u001f\u007f]/g, "");
+  const city = read("city");
+  if (city === undefined) return undefined;
+  const category = read("category") ?? "";
+  return {
+    category: isVendorCategory(category) ? category : "",
+    city: city.trim().slice(0, MAX_CITY),
+    q: (read("q") ?? "").trim().slice(0, 100),
+  };
+}
+
+/** "for Photography in Vijayawada": only the filters that are set. */
+export function directoryScope(f: DirectoryFilters): string {
+  const parts = [
+    isVendorCategory(f.category) ? `for ${VENDOR_CATEGORY_LABELS[f.category]}` : "",
+    f.city.trim() ? `in ${f.city.trim()}` : "",
+    f.q.trim() ? `named “${f.q.trim()}”` : "",
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
 // ---- filters in the address bar ----
 
 export type VendorFilterState = {

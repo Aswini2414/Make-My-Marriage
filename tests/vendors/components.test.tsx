@@ -8,7 +8,7 @@ import { VendorDetailView } from "@/components/vendors/VendorDetailView";
 import { VendorDrawer } from "@/components/vendors/VendorDrawer";
 import { StatusChips, VendorSummaryCards } from "@/components/vendors/VendorParts";
 import { VendorCards, VendorTable } from "@/components/vendors/VendorRows";
-import { FindVendorsSoon, VendorsEmpty } from "@/components/vendors/VendorStates";
+import { VendorsEmpty } from "@/components/vendors/VendorStates";
 import { VendorsView } from "@/components/vendors/VendorsView";
 import { NO_FILTERS } from "@/modules/vendors/format";
 import type {
@@ -201,11 +201,6 @@ describe("empty and placeholder states", () => {
     );
     await user.click(screen.getByRole("button", { name: "Add vendor" }));
     expect(onAdd).toHaveBeenCalled();
-  });
-
-  it("says Find vendors arrives in the next update", () => {
-    render(<FindVendorsSoon />);
-    expect(screen.getByText("Find vendors arrives in the next update.")).toBeInTheDocument();
   });
 });
 

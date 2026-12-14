@@ -126,7 +126,8 @@ export function isGoogleMapsUrl(url: URL): boolean {
  */
 export function mapsSearchUrl(category: string, city: string): string {
   const label = isVendorCategory(category) ? VENDOR_CATEGORY_LABELS[category] : category;
-  const query = `${label.toLowerCase()} ${city.trim()}`;
+  // Without a city the query is just the category, with no trailing space.
+  const query = `${label.toLowerCase()} ${city.trim()}`.trim();
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
@@ -276,10 +277,10 @@ const paging = {
 
 // ---- the shared directory ----
 
-/** A category and a city are both needed to browse, as in the docs. */
+/** Category and city are optional: left out, the directory shows them all. */
 export const browseSharedQuery = z.object({
-  category,
-  city: requiredLine("Choose a city.", MAX_CITY).transform(titleCaseCity),
+  category: optional(category),
+  city: optional(requiredLine("Choose a city.", MAX_CITY).transform(titleCaseCity)),
   q: search,
   ...paging,
 });

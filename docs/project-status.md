@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 10, 2026 (Phase 6, step 6B: the My vendors UI) · **Branch:** `dev` · **Last feature commit:** Phase 6, step 6B, the My vendors UI (see `git log`)
+**Last updated:** Dec 10, 2026 (Phase 6, step 6C: Find vendors) · **Branch:** `dev` · **Last feature commit:** Phase 6, step 6C, Find vendors (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -15,20 +15,31 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | 🟡 Built (5A–5D); done once checked in the browser with a real photo |
-| 6. Vendors | 🟡 In progress (6A backend and 6B My vendors UI done; 6C Find vendors and the directory UI next) |
+| 6. Vendors | 🟡 Built (6A backend, 6B My vendors, 6C Find vendors); done once 6C is checked in the browser by you |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** check Phase 5 in the browser with real photos (the bucket has only been tried through `/dev/storage-test` and fakes for receipts), then Phase 6 step **6C: Find vendors and the shared directory UI** (`/vendors/find` is a placeholder card; the directory API is ready). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** check Phase 5 in the browser with real photos (the bucket has only been tried through `/dev/storage-test` and fakes for receipts), then check Phase 6 step 6C (`/vendors/find`) in the browser, which finishes Phase 6; then Phase 7. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 6, step 6C: Find vendors
+
+- `/vendors/find`: the same header, tab toggle (Find vendors selected) and "Add vendor" panel as My vendors. Code: `components/vendors/find/` (`FindVendorsView`, `MapsSearchCard`, `SharedVendorCard`, `ReportDialog`, `useSharedVendors`), page `app/(dashboard)/vendors/find/page.tsx`.
+- "Search for a *vendor*": category (documented labels) and city (prefilled with the city most of this wedding's vendors are in, `topVendorCity`), and a plum "Search on Google Maps" link built by `mapsSearchUrl`, opened in a new tab with `rel="noopener noreferrer"`. Disabled until a category is chosen. No Google API, key or request.
+- "Shared by *other couples*": category, city (suggests directory cities) and name filters, following the search card; 3/2/1 columns, 12 per page with "Load more". Cards: name, category chip, city, `tel:` phone (digits and `+` only), website or Instagram icon (by host; only https links are rendered), "Shared by a couple on Make My Marriage", "Add to my vendors" and "Report". Added cards (201 or 409) and cards already in the wedding's list show "In your vendors", the Shortlisted chip and "Open vendor". Rate limits say to wait a minute.
+- "Report this *listing*?": a dialog (bottom sheet on phones, Escape closes it); afterwards "Reported. Thank you.", and the entry is left out of this wedding's next load. Empty states ("No shared vendors for Photography in Vijayawada *yet*" with a Maps link; "No shared vendors *yet*" when the directory is empty), skeletons, error with retry.
+- API changes (asked and approved): browse `category` and `city` are optional; browse leaves out entries this wedding reported; items carry `myVendorId` when `inMyList`. New index `sharedVendors { hidden: 1, useCount: -1, _id: -1 }` (run `npm run db:indexes`). Small fix: `mapsSearchUrl` leaves no trailing space when there is no city.
+- Shared UI: `Modal` has an optional `sheet` prop (bottom sheet on phones); `SearchBox` has an optional `pill` shape. `FindVendorsSoon` is removed.
+- Tests: `tests/vendors/find.test.tsx` (31), plus 4 API tests in `tests/modules/vendors.test.ts`. Browser-checked with the seed data at 1280, 768, 390 and 320px (no sideways scroll), add, Open vendor, empty state, report sheet and Escape.
+- Not matched to the design: the design's short chip labels ("Decor", "Music", "Makeup") are our full documented labels; the design shows both a website and an Instagram icon, but an entry has one website link, so one icon shows (no Maps link icon on cards); the City field keeps our "(optional)" tag and helper line, which the design lacks; the empty state keeps the "Shared by other couples" heading and filters above it so the filters can be changed; "Open vendor" for a 409 without a known id goes to `/vendors?q=<name>`; the pink-lilac canvas, the other serif and the state-switcher bar, frame strips and separators are not built.
 
 ### Phase 6, step 6B: the My vendors UI
 
 - `/vendors`: "Your *vendors*", four summary cards (Vendors, Booked, Quotes received, Paid so far), status chips with counts, search by name, Category and City dropdowns, filter chips with "Clear filters", a table (stacked cards below 1024px), 25 per page ("Showing 1-25 of N"), Export to Excel, empty, loading and error states. Filters live in the address bar (`q`, `status`, `category`, `city`, `page`). Code: `components/vendors/`, `modules/vendors/format.ts` (browser-safe), pages under `app/(dashboard)/vendors/`.
 - Add and Edit in a right-side panel (full screen on phones) with every field and the exact messages; links must start with https:// and nothing adds it silently. Delete confirm "Delete this vendor?", with the shared-list line only when no other couple shares the business.
-- `/vendors/[id]`: Details, Quote, Money (Paid so far, Left to pay with a bar, "Paid ₹X more than the quote" when overpaid, payments list, "Add payment"), Events served, Notes. Another wedding's or unknown id gives the Not found page. `/vendors/find` shows "Find vendors arrives in the next update".
+- `/vendors/[id]`: Details, Quote, Money (Paid so far, Left to pay with a bar, "Paid ₹X more than the quote" when overpaid, payments list, "Add payment"), Events served, Notes. Another wedding's or unknown id gives the Not found page. `/vendors/find` was a placeholder until 6C.
 - Money: the Vendor field in the expense panel is real (search box above the list when more than 8 vendors), a Vendor column (link to the vendor, or the kept name once the vendor is deleted) and a Vendor filter (`?vendor=<id>`). `/money?addExpense=1&vendorId=<id>` opens Add with the vendor chosen; the page checks the vendor against the wedding on the server, and a foreign or malformed id means the whole link is ignored.
 - Tests: `tests/vendors/` (format, components), `tests/money/vendor-integration.test.tsx`, plus 6A API tests for the two new fields. Browser-checked on desktop, 390px and 320px (no sideways scroll).
 - Not matched to the design: the Find/Detail frames' pink-lilac background and serif (told to ignore); design-only captions, state-switcher bars and size labels; "Clothing" and "Jewellery" categories (not in the documented vendor categories); I added an Edit/Delete row menu beside the arrow; table columns are tighter from 1024 to 1279px; Events in the panel are the wedding's real events.
@@ -470,7 +481,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-Phase 6 step 6C (Find vendors and the directory UI), and phases 7–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money, Vendors (My vendors) and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
+Phases 7–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money, Vendors (My vendors and Find vendors) and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
 
 ## Decisions made during the build
 
@@ -478,6 +489,8 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 11, 2026 | Phase 6C, manual test fixes: after "Add to my vendors" focus moves to "Open vendor", and after reporting to "Reported. Thank you." (the pressed button disappeared and focus fell to the page top); the directory filters live in the address bar (`?category=&city=&q=`, city always written so a cleared city stays cleared) and are read in the browser, so Back from a vendor page brings them back (Next reuses the first render on Back, so server props were stale); odd address-bar values are cleaned, not sent to the API. Code-review fixes: Load more ignores a cursor that belongs to older filters; "Open vendor" picks up the vendor id from a later load; the first load is not delayed in dev strict mode. Checked in Chrome with throwaway entries (removed afterwards): Load more to the end with no duplicates, markup in a name shown as text, `javascript:` and `http:` links not rendered, brackets in the name search, lower-case city, offline error and retry, add and report offline, header Add vendor with sharing (shows as In your vendors), Escape and focus return, 320 to 1280px. |
+| Dec 10, 2026 | Phase 6C, asked and approved: browse `category` and `city` are optional (new index for browsing without them); browse leaves out entries this wedding has reported; directory items carry `myVendorId` (this wedding's own vendor id) when `inMyList`. My calls: `mapsSearchUrl` trims the trailing space when there is no city; `Modal` `sheet` and `SearchBox` `pill` props; the directory grid ignores clicks while it reloads, so an Add never lands on a card about to be replaced; directory filters wait 300 ms after typing. |
 | Dec 10, 2026 | Phase 6B, manual test and code-review fixes: the "Add payment" link is used once (a later Add expense has no vendor, and the link leaves the address bar); an expense whose vendor was deleted shows "<name> (deleted)" in the Vendor field, and choosing No vendor clears the kept name; Back to a later vendor page is no longer reset to page 1 while the list reloads; address-bar filters the API would refuse are dropped instead of failing `/vendors`; "View in Money" opens that payment's day for the vendor; upper-case ids in `?vendor=` work; the vendor page shows saved edits even if its reload fails; an overpaid vendor keeps "Left to pay ₹0" and a full bar with the note; no quote and no payments shows only "No payments yet" (as in the design); the receipt upload's "testing locally" message only shows on loopback and private addresses. |
 | Dec 9, 2026 | Phase 6B, asked and approved: two small additive API fields, `otherCouplesShare` on a shared vendor (a yes/no, never names anyone) and `eventName` and `note` on the vendor detail's expenses. |
 | Dec 9, 2026 | Phase 6B, my calls: `useVendorList` (the list API is not paginated, so it fetches once and pages 25 rows in the browser; `useFilteredList` is cursor-based and did not fit); the https and Maps link messages are now "Enter a full web address starting with https://." and the Maps hint wording; Money's vendor filter is `?vendor=<id>`; the deep-link rule above. |

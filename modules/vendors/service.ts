@@ -439,6 +439,18 @@ export async function vendorSummary(weddingId: string): Promise<VendorSummary> {
   };
 }
 
+/** The city most of this wedding's vendors are in (ties go alphabetically), for Find vendors. */
+export async function topVendorCity(weddingId: string): Promise<string | undefined> {
+  await connectDb();
+  const [top] = await Vendor.aggregate<{ _id: string }>([
+    { $match: { weddingId: toObjectId(weddingId) } },
+    { $group: { _id: "$city", n: { $sum: 1 } } },
+    { $sort: { n: -1, _id: 1 } },
+    { $limit: 1 },
+  ]);
+  return top?._id;
+}
+
 /** The cities and categories this wedding's vendors use, for the filter dropdowns. */
 export async function vendorOptions(weddingId: string): Promise<VendorOptions> {
   await connectDb();

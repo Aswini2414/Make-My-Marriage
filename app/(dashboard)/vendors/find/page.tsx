@@ -1,14 +1,26 @@
 import type { Metadata } from "next";
-import { VendorsHeader } from "@/components/vendors/VendorParts";
-import { FindVendorsSoon } from "@/components/vendors/VendorStates";
+import { FindVendorsView } from "@/components/vendors/find/FindVendorsView";
+import { pageMember } from "@/lib/page-access";
+import { listEvents } from "@/modules/events/service";
+import { sharedCities } from "@/modules/vendors/directory";
+import { topVendorCity } from "@/modules/vendors/service";
 
 export const metadata: Metadata = { title: "Find vendors" };
 
-export default function FindVendorsPage() {
+export default async function FindVendorsPage() {
+  const { member } = await pageMember();
+  // The layout has already sent anyone without a wedding to onboarding.
+  const { wedding } = member!;
+  const [events, city, cities] = await Promise.all([
+    listEvents(wedding.id),
+    topVendorCity(wedding.id),
+    sharedCities(),
+  ]);
   return (
-    <main className="flex flex-1 flex-col gap-6 px-4 py-6 sm:gap-8 sm:p-8">
-      <VendorsHeader active="find" />
-      <FindVendorsSoon />
-    </main>
+    <FindVendorsView
+      defaultCity={city ?? ""}
+      directoryCities={cities}
+      events={events.map((e) => ({ id: e.id, name: e.name }))}
+    />
   );
 }

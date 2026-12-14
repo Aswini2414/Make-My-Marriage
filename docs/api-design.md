@@ -999,8 +999,8 @@ Returns an `.xlsx` file with the same filters as the list, named `make-my-marria
 
 | Query | Meaning |
 | --- | --- |
-| `category` | One vendor category. Required |
-| `city` | One city. Required |
+| `category` | One vendor category. Optional: all categories when left out |
+| `city` | One city. Optional: all cities when left out |
 | `q` | Search by name |
 | `limit`, `cursor` | Pagination |
 
@@ -1008,14 +1008,17 @@ Returns an `.xlsx` file with the same filters as the list, named `make-my-marria
 {
   "items": [
     { "id": "…", "name": "Lens & Light Studio", "category": "photography", "city": "Visakhapatnam",
-      "phone": "…", "mapsLink": "…", "websiteLink": "…", "useCount": 7, "inMyList": false }
+      "phone": "…", "mapsLink": "…", "websiteLink": "…", "useCount": 7, "inMyList": false },
+    { "id": "…", "name": "Katha Studios", "category": "photography", "city": "Hyderabad",
+      "useCount": 3, "inMyList": true, "myVendorId": "…" }
   ],
   "nextCursor": "…"
 }
 ```
 
 - Sorted by `useCount`, most used first, then newest.
-- `inMyList` is true if this wedding already has the vendor.
+- `inMyList` is true if this wedding already has the vendor; `myVendorId` is then this wedding's own vendor id (for an "Open vendor" link) and is left out otherwise.
+- Entries this wedding has reported are left out for this wedding, even before they are hidden for everyone.
 - Only these fields are ever returned. The publishing wedding, who reported an entry and the internal match key never are. Hidden entries aren't returned.
 
 ### GET /api/shared-vendors/cities

@@ -91,6 +91,8 @@ export type SharedVendorItem = {
   useCount: number;
   /** True when this wedding already has the vendor. */
   inMyList: boolean;
+  /** This wedding's own copy of it, only when `inMyList` is true. */
+  myVendorId?: string;
 };
 
 export type SharedVendorList = {

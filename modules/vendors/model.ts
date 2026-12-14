@@ -82,6 +82,8 @@ const sharedVendorSchema = new Schema(
   { timestamps: true, collection: "sharedVendors" },
 );
 sharedVendorSchema.index({ category: 1, city: 1, hidden: 1, useCount: -1 });
+// Browsing with no category or city filter.
+sharedVendorSchema.index({ hidden: 1, useCount: -1, _id: -1 });
 sharedVendorSchema.index({ phone: 1 }, { partialFilterExpression: { phone: { $exists: true } } });
 sharedVendorSchema.index({ matchKey: 1 }, { unique: true });
 

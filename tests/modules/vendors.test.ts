@@ -27,6 +27,7 @@ import { RateLimit } from "@/lib/rate-limit";
 import { Wedding } from "@/modules/weddings/model";
 import type { ExpenseItem } from "@/modules/money/types";
 import { SharedVendor, Vendor } from "@/modules/vendors/model";
+import { topVendorCity } from "@/modules/vendors/service";
 import {
   createVendorSchema,
   isGoogleMapsUrl,
@@ -659,6 +660,64 @@ describe("the shared directory", () => {
     const kept = await get(b.userId, copy.id);
     expect(kept.sharedVendorId).toBeUndefined();
     expect(kept.name).toBe("Lens & Light");
+  });
+
+  it("browses every category and city when they are left out", async () => {
+    const a = await setup();
+    await vendor(a.userId, { sharedWithCommunity: true });
+    await vendor(a.userId, {
+      name: "Annapoorna",
+      category: "catering",
+      city: "Vijayawada",
+      phone: "+91 90000 11111",
+      sharedWithCommunity: true,
+    });
+    const b = await setup();
+    expect((await browse(b.userId, "")).items).toHaveLength(2);
+    expect((await browse(b.userId, "?category=catering")).items[0]!.name).toBe("Annapoorna");
+    expect((await browse(b.userId, "?city=hyderabad")).items[0]!.name).toBe("Lens & Light");
+    const bad = await send(browseRoute, "/api/shared-vendors?category=nope", { userId: b.userId });
+    expect((await errorOf(bad)).code).toBe("UNKNOWN_CATEGORY");
+  });
+
+  it("stops showing an entry to the wedding that reported it, and only to that wedding", async () => {
+    const owner = await setup();
+    await vendor(owner.userId, { sharedWithCommunity: true });
+    const a = await setup();
+    const b = await setup();
+    const id = (await browse(a.userId)).items[0]!.id;
+    expect((await report(a.userId, id)).status).toBe(204);
+    expect((await browse(a.userId, "")).items).toHaveLength(0);
+    expect((await browse(b.userId, "")).items).toHaveLength(1);
+    const text = JSON.stringify(await browse(b.userId, ""));
+    expect(text).not.toContain(String(a.weddingId));
+  });
+
+  it("names this wedding's own copy, and only for entries it has", async () => {
+    const owner = await setup();
+    await vendor(owner.userId, { sharedWithCommunity: true });
+    const b = await setup();
+    const before = (await browse(b.userId)).items[0]!;
+    expect(before).not.toHaveProperty("myVendorId");
+    const copy = (await (await addEntry(b.userId, before.id)).json()).vendor as VendorItem;
+    expect((await browse(b.userId)).items[0]).toMatchObject({
+      inMyList: true,
+      myVendorId: copy.id,
+    });
+    const ownView = (await browse(owner.userId)).items[0]!;
+    expect(ownView.inMyList).toBe(true);
+    expect(ownView.myVendorId).not.toBe(copy.id);
+    const c = await setup();
+    expect((await browse(c.userId)).items[0]).not.toHaveProperty("myVendorId");
+  });
+
+  it("picks the city most of the wedding's vendors are in", async () => {
+    const s = await setup();
+    expect(await topVendorCity(String(s.weddingId))).toBeUndefined();
+    await vendor(s.userId, { city: "Vijayawada" });
+    await vendor(s.userId, { name: "B", city: "Hyderabad" });
+    await vendor(s.userId, { name: "C", city: "vijayawada" });
+    expect(await topVendorCity(String(s.weddingId))).toBe("Vijayawada");
   });
 
   it("ignores a report from the wedding that published or shares the entry", async () => {

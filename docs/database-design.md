@@ -474,6 +474,7 @@ Every index below is declared in its Mongoose schema and created when the app st
 | `vendors` | `{ weddingId: 1, sharedVendorId: 1 }` |  | "Already in my list" on the directory |
 | `vendors` | `{ sharedVendorId: 1, sharedWithCommunity: 1 }` | partial where `sharedVendorId` exists | Whether another wedding still shares an entry |
 | `sharedVendors` | `{ category: 1, city: 1, hidden: 1, useCount: -1 }` |  | Browsing the directory, most used first |
+| `sharedVendors` | `{ hidden: 1, useCount: -1, _id: -1 }` |  | Browsing every category or city at once |
 | `sharedVendors` | `{ phone: 1 }` | partial where `phone` exists | Duplicate check when publishing |
 | `sharedVendors` | `{ matchKey: 1 }` | unique | Duplicate check by name and city; stops two entries for one business |
 | `tasks` | `{ weddingId: 1, status: 1, dueDate: 1 }` |  | Task summary, overdue tasks, task list |
