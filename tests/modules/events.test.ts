@@ -235,6 +235,30 @@ describe("validation", () => {
     }
   });
 
+  it("lets an event saved with an older link form be edited, but not given a new bad one", async () => {
+    const { userId } = await admin();
+    const { id } = await createOk(userId, sangeet);
+    const legacy = "https://www.youtube.com/embed/abc123XYZ_-";
+    await Event.collection.updateOne(
+      { _id: new Types.ObjectId(id) },
+      { $set: { youtubeLink: legacy } },
+    );
+    const patch = async (body: unknown) =>
+      call(patchRoute, await request(`/api/events/${id}`, { method: "PATCH", userId, body }), id);
+    // The form sends the saved link back with the change: accepted, and kept as it was.
+    const same = await patch({ venueName: "New hall", youtubeLink: legacy });
+    expect(same.status).toBe(200);
+    expect((await Event.findById(id).lean())?.youtubeLink).toBe(legacy);
+    // A different bad link is refused with the reason; a good one is stored normalised.
+    const bad = await patch({ youtubeLink: "https://www.youtube.com/shorts/abc123XYZ_-" });
+    expect(bad.status).toBe(400);
+    expect((await bad.json()).error.fields.youtubeLink).toMatch(/Shorts/);
+    expect((await patch({ youtubeLink: "https://youtu.be/abc123XYZ_-" })).status).toBe(200);
+    expect((await Event.findById(id).lean())?.youtubeLink).toBe(
+      "https://www.youtube.com/watch?v=abc123XYZ_-",
+    );
+  });
+
   it("rejects control characters and over-long text", async () => {
     await bad({ ...sangeet, name: "Sangeet\u0000" }, "name");
     await bad({ ...sangeet, venueName: "x".repeat(121) }, "venueName");

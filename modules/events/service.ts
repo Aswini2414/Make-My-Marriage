@@ -3,6 +3,7 @@ import { type Types } from "mongoose";
 import { connectDb, inTransaction } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
+import { parseYoutubeLink } from "@/modules/website/youtube";
 import { rsvpCountsByEvent } from "@/modules/rsvp/counts";
 import { Wedding } from "@/modules/weddings/model";
 import { eventDependents, guestCounts, type RsvpCounts, rsvpCounts } from "./dependents";
@@ -129,11 +130,27 @@ export async function updateEvent(
   await connectDb();
   const wid = toObjectId(weddingId);
   // A missing event answers 404 before anything else is checked, as GET does.
-  const eventId = (await findEvent(wid, id))._id;
+  const existing = await findEvent(wid, id);
+  const eventId = existing._id;
   // Custom types can't be removed in v1, so a type that passes here stays valid for the write.
   if (input.type !== undefined) await assertKnownType(wid, input.type);
 
   // null clears an optional field.
+  if (typeof input.youtubeLink === "string") {
+    if (input.youtubeLink === existing.youtubeLink) {
+      // Sent back unchanged (the form always does): kept as saved, even if it is a link
+      // the current rules would no longer accept.
+      input = { ...input, youtubeLink: undefined };
+    } else {
+      const parsed = parseYoutubeLink(input.youtubeLink);
+      if (!parsed.ok) {
+        throw new ApiError("VALIDATION_FAILED", "Some fields need fixing.", {
+          fields: { youtubeLink: parsed.message },
+        });
+      }
+      input = { ...input, youtubeLink: parsed.watchUrl };
+    }
+  }
   const set: Record<string, unknown> = {};
   const unset: Record<string, 1> = {};
   for (const [key, value] of Object.entries(input)) {

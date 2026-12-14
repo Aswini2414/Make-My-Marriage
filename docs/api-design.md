@@ -1304,7 +1304,7 @@ Removes the cover and deletes its file. Returns `{ "website": { … } }` (and wo
 
 ### PUT /api/wedding/website/live-links/:eventId
 
-`{ "url": "https://www.youtube.com/live/abc123XYZ_-" }` or `{ "url": null }` to clear. Returns `{ "liveLink": { "eventId", "youtubeLink", "embedUrl" } }`. Another wedding's event is 404 `NOT_FOUND`. `PATCH /api/events/:id` with `youtubeLink` follows the same rules.
+`{ "url": "https://www.youtube.com/live/abc123XYZ_-" }` or `{ "url": null }` to clear. Returns `{ "liveLink": { "eventId", "youtubeLink", "embedUrl" } }`. Another wedding's event is 404 `NOT_FOUND`. `PATCH /api/events/:id` with `youtubeLink` follows the same rules. The exception: sending back the link the event already has leaves it unchanged, so an event saved under older rules can still be edited.
 
 **YouTube link rules** (an event's `youtubeLink`):
 

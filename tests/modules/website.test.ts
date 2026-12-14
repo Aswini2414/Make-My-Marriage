@@ -717,6 +717,20 @@ describe("GET /api/public/w/:slug", () => {
     expect(Object.fromEntries(unpublished.headers)["cache-control"]).toBe("no-store");
   });
 
+  it("answers 404 for a different case or spacing of a real address", async () => {
+    const p = await published();
+    for (const variant of ["PRIYA-AND-RAVI", "%20priya-and-ravi", "priya-and-ravi%20"]) {
+      expect((await pub(variant)).status, variant).toBe(404);
+    }
+    expect((await pub(p.slug)).status).toBe(200);
+  });
+
+  it("does not limit requests that carry no address, so guests can't lock each other out", async () => {
+    const p = await published();
+    const noAddress = () => send(publicSiteRoute, `/api/public/w/${p.slug}`, {}, { slug: p.slug });
+    for (let i = 0; i < 125; i++) expect((await noAddress()).status).toBe(200);
+  });
+
   it("needs no login and no Origin header", async () => {
     const p = await published();
     const res = await send(

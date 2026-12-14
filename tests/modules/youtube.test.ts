@@ -82,6 +82,11 @@ describe("parseYoutubeLink: rejected forms", () => {
     if (!r.ok) expect(r.message.length).toBeGreaterThan(10);
   });
 
+  it("does not call a bare /live link a channel", () => {
+    const r = parseYoutubeLink("https://www.youtube.com/live");
+    expect(r.ok ? "" : r.message).not.toMatch(/Channel/);
+  });
+
   it("tells playlists, channels, embeds and shorts apart with their own messages", () => {
     const msg = (u: string) => {
       const r = parseYoutubeLink(u);

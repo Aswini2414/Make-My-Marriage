@@ -7,7 +7,7 @@ import { getPublicCover } from "@/modules/website/public";
 // object key. Cached for a minute, like the page data, so an unpublish reaches everyone quickly.
 export const GET = publicSiteRoute(async (slug) => {
   const { bytes, contentType } = await getPublicCover(slug);
-  return new NextResponse(Buffer.from(bytes), {
+  return new NextResponse(bytes as unknown as BodyInit, {
     headers: {
       "Content-Type": contentType,
       "Cache-Control": "public, max-age=60, s-maxage=60",

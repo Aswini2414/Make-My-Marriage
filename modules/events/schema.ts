@@ -117,7 +117,8 @@ export const updateEventSchema = z
     mapLink: clearable(eventFields.mapLink),
     dressCode: clearable(eventFields.dressCode),
     notes: clearable(eventFields.notes),
-    youtubeLink: clearable(eventFields.youtubeLink),
+    // Checked in updateEvent, so a link saved under older rules can be sent back unchanged.
+    youtubeLink: clearable(z.string({ error: "Enter a YouTube link." }).trim().max(2000)),
   })
   .refine((v) => Object.keys(v).length > 0, "Send at least one field to change.");
 

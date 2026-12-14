@@ -73,7 +73,7 @@ export function parseYoutubeLink(input: string): YoutubeResult {
   }
   if (first === "playlist") return fail(NO_PLAYLIST);
   if (first === "embed" || first === "shorts") return fail(NO_EMBED_OR_SHORTS);
-  if (first.startsWith("@") || ["channel", "c", "user", "live"].includes(first)) {
+  if (first.startsWith("@") || ["channel", "c", "user"].includes(first)) {
     return fail(NO_CHANNEL);
   }
   return fail(NEED_VIDEO);
