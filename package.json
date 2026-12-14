@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "db:indexes": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/create-indexes.ts",
     "storage:cleanup": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/cleanup-files.ts",
+    "db:migrate-themes": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/migrate-themes.ts",
     "db:seed": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed.ts"
   },
   "dependencies": {

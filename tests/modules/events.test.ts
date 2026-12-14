@@ -249,6 +249,10 @@ describe("validation", () => {
     const same = await patch({ venueName: "New hall", youtubeLink: legacy });
     expect(same.status).toBe(200);
     expect((await Event.findById(id).lean())?.youtubeLink).toBe(legacy);
+    // Only the unchanged link was sent: nothing to write, and the event is still answered.
+    const only = await patch({ youtubeLink: legacy });
+    expect(only.status).toBe(200);
+    expect((await only.json()).event.youtubeLink).toBe(legacy);
     // A different bad link is refused with the reason; a good one is stored normalised.
     const bad = await patch({ youtubeLink: "https://www.youtube.com/shorts/abc123XYZ_-" });
     expect(bad.status).toBe(400);

@@ -97,7 +97,9 @@ function Page({ couple, isAdmin }: Props) {
     themeChanged || dirty.address === true || dirty.links === true,
   );
 
-  const replace = useCallback((next: Website) => {
+  // Another card saving must not throw away a theme chosen here but not saved yet.
+  const replace = useCallback((next: Website) => setWebsite(next), []);
+  const replaceWithTheme = useCallback((next: Website) => {
     setWebsite(next);
     setTheme(next.theme);
   }, []);
@@ -150,7 +152,7 @@ function Page({ couple, isAdmin }: Props) {
                 couple={couple}
                 value={theme}
                 onPick={setTheme}
-                onSaved={replace}
+                onSaved={replaceWithTheme}
               />
               <CoverCard website={website} couple={couple} coverUrl={coverUrl} onSaved={replace} />
               <GuestsSeeCard couple={couple} />

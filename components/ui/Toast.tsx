@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { CheckCircleIcon } from "@/components/icons";
 
 // A short message that fades after a few seconds ("Link copied", "Theme saved"). Mount one
@@ -39,10 +47,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function ToastItem({ text, onDone }: { text: string; onDone: () => void }) {
+  // The parent makes a new onDone on every render; the timer must start once per toast.
+  const done = useRef(onDone);
   useEffect(() => {
-    const timer = setTimeout(onDone, SHOW_MS);
+    done.current = onDone;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => done.current(), SHOW_MS);
     return () => clearTimeout(timer);
-  }, [onDone]);
+  }, []);
   return (
     <div className="flex items-center gap-2 rounded-full border border-success-border bg-success-bg px-4 py-2.5 text-[13px] text-success shadow-md">
       <CheckCircleIcon className="size-4 shrink-0" />

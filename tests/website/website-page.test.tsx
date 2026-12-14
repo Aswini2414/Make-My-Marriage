@@ -256,6 +256,27 @@ describe("address card", () => {
     expect(await screen.findByText(/checking addresses very quickly/)).toBeInTheDocument();
   });
 
+  it("doesn't keep a busy answer: Check again asks the server once more", async () => {
+    let busy = true;
+    const api = fakeApi({
+      [SITE]: () => json({ website: site() }),
+      ...slugCheck("our-day", () =>
+        busy ? failure("RATE_LIMITED", "Too many.", 429) : json({ available: true }),
+      ),
+    });
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    await type(user, "our-day");
+    expect(await screen.findByText(/checking addresses very quickly/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save address" })).toBeDisabled();
+    busy = false;
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText("Available")).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.url.includes("slug-available"))).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Save address" })).toBeEnabled();
+  });
+
   it("saves an unpublished site's new address straight away", async () => {
     const api = fakeApi({
       [SITE]: () => json({ website: site({ published: false }) }),
@@ -358,6 +379,22 @@ describe("look card", () => {
     );
     expect(await screen.findByText("Theme saved")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save theme" })).toBeDisabled();
+  });
+
+  it("keeps a theme you picked but haven't saved when another card saves", async () => {
+    fakeApi({
+      [SITE]: () => json({ website: site({ published: false }) }),
+      "POST /api/wedding/website/publish": () => json({ website: site({ published: true }) }),
+    });
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    await user.click(screen.getByRole("radio", { name: /Blush/ }));
+    await user.click(screen.getByRole("button", { name: "Publish site" }));
+    expect(await screen.findByRole("button", { name: "Unpublish" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: /Blush/ })).toBeChecked();
+    expect(screen.getByTestId("preview")).toHaveAttribute("data-theme", "blush");
+    expect(screen.getByRole("button", { name: "Save theme" })).toBeEnabled();
   });
 
   it("moves between tiles with the arrow keys", async () => {

@@ -15,7 +15,9 @@ type Check =
   | { state: "checking" }
   | { state: "available" }
   | { state: "taken"; suggestion?: string }
-  | { state: "invalid"; message: string };
+  | { state: "invalid"; message: string }
+  /** The check itself failed (busy, offline). Not about the address, so it can be tried again. */
+  | { state: "error"; message: string };
 
 export const INVALID_MESSAGE = "Use letters, numbers and hyphens only.";
 const DEBOUNCE_MS = 400;
@@ -42,7 +44,8 @@ export function AddressCard({ website, isAdmin, onChange, onDirty }: Props) {
   const prefix = website.url.slice(0, website.url.length - website.slug.length);
   const [value, setValue] = useState(website.slug);
   // The server's answer for one address; it counts only while the field still holds that address.
-  const [remote, setRemote] = useState<{ slug: string; result: Check }>();
+  const [attempt, setAttempt] = useState(0);
+  const [remote, setRemote] = useState<{ slug: string; attempt: number; result: Check }>();
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -57,7 +60,7 @@ export function AddressCard({ website, isAdmin, onChange, onDirty }: Props) {
     ? { state: "idle" }
     : problem
       ? { state: "invalid", message: problem }
-      : remote?.slug === normal
+      : remote?.slug === normal && remote.attempt === attempt
         ? remote.result
         : { state: "checking" };
 
@@ -71,23 +74,29 @@ export function AddressCard({ website, isAdmin, onChange, onDirty }: Props) {
       if (!live) return;
       let result: Check;
       if (!res.ok) {
-        const message =
-          res.error.code === "RATE_LIMITED"
-            ? "You’re checking addresses very quickly. Wait a moment and try again."
-            : res.error.message;
-        result = { state: "invalid", message };
+        // A reserved word is the address's fault; anything else is the check's.
+        result =
+          res.error.code === "SLUG_RESERVED" || res.error.code === "VALIDATION_FAILED"
+            ? { state: "invalid", message: res.error.message }
+            : {
+                state: "error",
+                message:
+                  res.error.code === "RATE_LIMITED"
+                    ? "You’re checking addresses very quickly. Wait a moment, then check again."
+                    : res.error.message,
+              };
       } else {
         result = res.data.available
           ? { state: "available" }
           : { state: "taken", suggestion: res.data.suggestion };
       }
-      setRemote({ slug: normal, result });
+      setRemote({ slug: normal, attempt, result });
     }, DEBOUNCE_MS);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [normal, changed]);
+  }, [normal, changed, attempt]);
 
   async function save() {
     if (saving) return;
@@ -98,7 +107,7 @@ export function AddressCard({ website, isAdmin, onChange, onDirty }: Props) {
     setConfirming(false);
     if (!res.ok) {
       if (res.error.code === "SLUG_TAKEN") {
-        return setRemote({ slug: normal, result: { state: "taken" } });
+        return setRemote({ slug: normal, attempt, result: { state: "taken" } });
       }
       return setError(res.error.message);
     }
@@ -108,7 +117,7 @@ export function AddressCard({ website, isAdmin, onChange, onDirty }: Props) {
   }
 
   const canSave = isAdmin && changed && check.state === "available" && !saving;
-  const bad = check.state === "taken" || check.state === "invalid";
+  const bad = check.state === "taken" || check.state === "invalid" || check.state === "error";
 
   return (
     <Card id="address" title="Address">
@@ -163,6 +172,18 @@ export function AddressCard({ website, isAdmin, onChange, onDirty }: Props) {
                 .
               </>
             )}
+          </p>
+        )}
+        {check.state === "error" && (
+          <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-input border border-error-border bg-error-bg px-3.5 py-2.5 text-[13px] text-error">
+            {check.message}
+            <button
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+              className="font-medium underline underline-offset-2"
+            >
+              Check again
+            </button>
           </p>
         )}
         {check.state === "invalid" && (

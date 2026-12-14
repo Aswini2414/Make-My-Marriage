@@ -161,10 +161,13 @@ export async function updateEvent(
     ...(Object.keys(set).length ? { $set: set } : {}),
     ...(Object.keys(unset).length ? { $unset: unset } : {}),
   };
-  const event = await Event.findOneAndUpdate({ _id: eventId, weddingId: wid }, changes, {
-    returnDocument: "after",
-    runValidators: true,
-  }).lean();
+  // Nothing to write (the only field was an unchanged link): answer with the event as it is.
+  const event = Object.keys(changes).length
+    ? await Event.findOneAndUpdate({ _id: eventId, weddingId: wid }, changes, {
+        returnDocument: "after",
+        runValidators: true,
+      }).lean()
+    : existing;
   if (!event) throw new ApiError("NOT_FOUND");
   const guestCount = (await guestCounts(wid, [eventId])).get(String(eventId)) ?? 0;
   return toEventView(event, guestCount);
