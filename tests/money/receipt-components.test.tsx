@@ -12,7 +12,12 @@ import {
   blockedMessage,
   FAILED_MESSAGE,
 } from "@/components/money/receipt/useReceiptUpload";
-import { ImageError, TOO_LARGE_MESSAGE, UNREADABLE_MESSAGE } from "@/lib/image-compress";
+import {
+  ImageError,
+  RECEIPT_COMPRESSION,
+  TOO_LARGE_MESSAGE,
+  UNREADABLE_MESSAGE,
+} from "@/lib/image-compress";
 import type { Dashboard } from "@/modules/dashboard/types";
 import type { ExpenseItem } from "@/modules/money/types";
 
@@ -107,7 +112,7 @@ describe("adding a receipt in the panel", () => {
     await fill(user);
     pick();
     expect(await ready()).toBeInTheDocument();
-    expect(compress).toHaveBeenCalledWith(file);
+    expect(compress).toHaveBeenCalledWith(file, undefined, RECEIPT_COMPRESSION);
     expect(called("POST", "/api/files/upload-url")[0]!.body).toEqual({
       purpose: "receipt",
       contentType: "image/jpeg",

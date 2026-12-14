@@ -68,6 +68,7 @@ export const postJson = <T = unknown>(path: string, body: unknown = {}) =>
 /** Sends a file as multipart form data. */
 export const postForm = <T = unknown>(path: string, form: FormData) =>
   sendJson<T>("POST", path, form);
+export const putJson = <T = unknown>(path: string, body: unknown) => sendJson<T>("PUT", path, body);
 export const patchJson = <T = unknown>(path: string, body: unknown) =>
   sendJson<T>("PATCH", path, body);
 export const deleteJson = <T = unknown>(path: string, body?: unknown) =>

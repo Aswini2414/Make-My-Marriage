@@ -23,6 +23,22 @@ export class ImageError extends Error {
   }
 }
 
+/** How hard a photo is shrunk. Receipts use the defaults; the cover photo keeps more detail. */
+export type Compression = { maxEdge: number; targetBytes: number; qualities: readonly number[] };
+
+export const RECEIPT_COMPRESSION: Compression = {
+  maxEdge: MAX_EDGE,
+  targetBytes: TARGET_BYTES,
+  qualities: QUALITIES,
+};
+
+/** A wide hero image: long edge 2000 px, JPEG about 0.85, aiming under 1.5 MB. */
+export const COVER_COMPRESSION: Compression = {
+  maxEdge: 2000,
+  targetBytes: 1.5 * 1024 * 1024,
+  qualities: [0.85, 0.75, 0.65, 0.5],
+};
+
 export type DecodedImage = { width: number; height: number; close?: () => void };
 
 /** The browser parts, replaceable so the rules can be tested without a real canvas. */
@@ -62,7 +78,11 @@ export function fitWithin(width: number, height: number, max = MAX_EDGE) {
   };
 }
 
-export async function compressImage(file: Blob, tools: ImageTools = browserTools): Promise<Blob> {
+export async function compressImage(
+  file: Blob,
+  tools: ImageTools = browserTools,
+  options: Compression = RECEIPT_COMPRESSION,
+): Promise<Blob> {
   let image: DecodedImage;
   try {
     image = await tools.decode(file);
@@ -71,11 +91,11 @@ export async function compressImage(file: Blob, tools: ImageTools = browserTools
   }
   try {
     if (!image.width || !image.height) throw new ImageError("unreadable", UNREADABLE_MESSAGE);
-    const { width, height } = fitWithin(image.width, image.height);
+    const { width, height } = fitWithin(image.width, image.height, options.maxEdge);
     let result: Blob | undefined;
-    for (const quality of QUALITIES) {
+    for (const quality of options.qualities) {
       result = await tools.encode(image, width, height, quality);
-      if (result.size <= TARGET_BYTES) break;
+      if (result.size <= options.targetBytes) break;
     }
     if (!result || result.size === 0) throw new ImageError("unreadable", UNREADABLE_MESSAGE);
     if (result.size > HARD_LIMIT_BYTES) throw new ImageError("too-large", TOO_LARGE_MESSAGE);

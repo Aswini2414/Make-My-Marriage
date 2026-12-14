@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { postJson, type ApiFailure } from "@/lib/api-client";
-import { compressImage, ImageError } from "@/lib/image-compress";
+import {
+  type Compression,
+  compressImage,
+  ImageError,
+  RECEIPT_COMPRESSION,
+} from "@/lib/image-compress";
 
 // One new receipt photo on its way to storage: shrink, ask for a link, PUT, confirm. Until the
 // expense is saved with it (`keep`), the uploaded file belongs to nobody, so leaving the panel,
@@ -50,9 +55,24 @@ function discardFile(fileId: string) {
   void fetch(`/api/files/${fileId}`, { method: "DELETE", keepalive: true })?.catch(() => {});
 }
 
-const jpegName = (name: string) => `${name.replace(/\.[^.]*$/, "") || "receipt"}.jpg`;
+const jpegName = (name: string, fallback: string) =>
+  `${name.replace(/\.[^.]*$/, "") || fallback}.jpg`;
 
-export function useReceiptUpload() {
+/** What differs between one kind of photo and another. The defaults are the receipt's. */
+export type UploadOptions = {
+  purpose?: "receipt" | "cover";
+  compression?: Compression;
+  fallbackName?: string;
+  /** Shown when the bytes could not be sent or the server refused them. */
+  failedMessage?: string;
+};
+
+export function useReceiptUpload({
+  purpose = "receipt",
+  compression = RECEIPT_COMPRESSION,
+  fallbackName = "receipt",
+  failedMessage = FAILED_MESSAGE,
+}: UploadOptions = {}) {
   const [upload, setUpload] = useState<Upload>({ status: "idle" });
   // What the running upload owns. A new run or a cancel moves `run` on, so a late answer from an
   // older one is recognised and its file removed.
@@ -85,7 +105,7 @@ export function useReceiptUpload() {
       held.preview = preview;
       held.file = file;
       held.abort = new AbortController();
-      const name = jpegName(file.name);
+      const name = jpegName(file.name, fallbackName);
       const base = { name, preview };
 
       const fail = (message: string, canRetry = true) => {
@@ -102,10 +122,10 @@ export function useReceiptUpload() {
       setUpload({ status: "preparing", ...base });
       let photo: Blob;
       try {
-        photo = await compressImage(file);
+        photo = await compressImage(file, undefined, compression);
       } catch (err) {
         if (stale()) return;
-        return fail(err instanceof ImageError ? err.message : FAILED_MESSAGE, false);
+        return fail(err instanceof ImageError ? err.message : failedMessage, false);
       }
       if (stale()) return;
 
@@ -115,7 +135,7 @@ export function useReceiptUpload() {
         uploadUrl: string;
         headers: Record<string, string>;
       }>("/api/files/upload-url", {
-        purpose: "receipt",
+        purpose,
         contentType: "image/jpeg",
         sizeBytes: photo.size,
         fileName: name,
@@ -144,7 +164,7 @@ export function useReceiptUpload() {
         if (sent.ok) discardFile(fileId);
         return;
       }
-      if (!sent.ok) return fail(FAILED_MESSAGE);
+      if (!sent.ok) return fail(failedMessage);
       // Arrived whole: from here a cancel or a failed confirm deletes it.
       held.fileId = fileId;
 
@@ -153,7 +173,7 @@ export function useReceiptUpload() {
       if (!confirmed.ok) return refused(confirmed.error);
       setUpload({ status: "done", ...base, fileId });
     },
-    [release],
+    [release, purpose, compression, fallbackName, failedMessage],
   );
 
   const cancel = useCallback(() => {

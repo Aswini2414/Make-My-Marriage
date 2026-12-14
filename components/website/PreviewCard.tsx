@@ -1,0 +1,82 @@
+import { formatDate, formatDayMonth } from "@/lib/dates";
+import { lookFor } from "@/modules/website/themes";
+import { Card } from "./Card";
+import { headingStyle, initials } from "./LookCard";
+import type { Couple, LiveLink } from "./types";
+
+type Props = {
+  couple: Couple;
+  /** The theme chosen on the page, saved or not. */
+  theme: string;
+  coverUrl?: string;
+  events: LiveLink[];
+};
+
+/** A phone-shaped miniature of the site in the chosen theme. An illustration, not a live page. */
+export function PreviewCard({ couple, theme, coverUrl, events }: Props) {
+  const look = lookFor(theme);
+  const p = look.palette;
+  return (
+    <Card id="preview" title="Preview" aside={<span className="label">Mobile view</span>}>
+      <div
+        className="mx-auto w-full max-w-64 overflow-hidden rounded-[22px] border-4 border-ink"
+        style={{ background: p.page }}
+        data-testid="preview"
+        data-theme={theme}
+      >
+        <div className="relative h-32" style={{ background: p.soft }}>
+          {coverUrl ? (
+            // A short-lived signed link, shown and never stored.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={coverUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              className="size-full object-cover"
+            />
+          ) : (
+            <div className="flex size-full items-center justify-center">
+              <span style={headingStyle(look, "30px")}>{initials(couple)}</span>
+            </div>
+          )}
+        </div>
+        <div className="px-4 py-5 text-center">
+          <p
+            className="text-[10px] font-medium tracking-[0.14em] uppercase"
+            style={{ color: p.accent }}
+          >
+            {formatDate(couple.weddingDate)}
+          </p>
+          <p className="mt-1.5 leading-tight" style={headingStyle(look, "22px")}>
+            {couple.brideName} &amp; {couple.groomName}
+          </p>
+          <p className="mt-2 text-[11px] leading-snug" style={{ color: p.secondary }}>
+            We would love to celebrate with you
+          </p>
+          {events.length > 0 && (
+            <ul
+              className="mt-4 space-y-1.5 border-t pt-3 text-left"
+              style={{ borderColor: p.soft }}
+            >
+              {events.slice(0, 2).map((event) => (
+                <li
+                  key={event.eventId}
+                  className="flex justify-between gap-2 text-[11px]"
+                  style={{ color: p.text }}
+                >
+                  <span className="truncate">{event.name}</span>
+                  <span className="shrink-0" style={{ color: p.secondary }}>
+                    {formatDayMonth(event.date)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      <p className="mt-3 text-center text-[11px] text-ink-subtle">
+        An illustration. Your published site shows your real details.
+      </p>
+    </Card>
+  );
+}
