@@ -1,6 +1,6 @@
 import "server-only";
 import { type InferSchemaType, type Model, model, models, Schema } from "mongoose";
-import { THEMES } from "./schema";
+import { DEFAULT_THEME, THEMES } from "./schema";
 
 // weddings. See "Wedding and events" in docs/database-design.md.
 
@@ -15,9 +15,10 @@ const weddingSchema = new Schema(
     groomName: { type: String, required: true, trim: true, minlength: 1, maxlength: 60 },
     // YYYY-MM-DD. Drives the dashboard countdown.
     weddingDate: { type: String, required: true, match: DATE_PATTERN },
-    coverPhotoKey: { type: String },
+    // The website's cover photo: a ready `files` record of purpose "cover". See modules/website.
+    coverFileId: { type: Schema.Types.ObjectId, ref: "FileRecord" },
     slug: { type: String, required: true, minlength: 3, maxlength: 60, match: SLUG_PATTERN },
-    theme: { type: String, enum: THEMES, required: true, default: "classic" },
+    theme: { type: String, enum: THEMES, required: true, default: DEFAULT_THEME },
     websitePublished: { type: Boolean, required: true, default: false },
     galleryEnabled: { type: Boolean, required: true, default: false },
     // After this YYYY-MM-DD date, RSVP answers become read-only.

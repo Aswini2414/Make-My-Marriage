@@ -152,7 +152,8 @@ describe("the form schemas the drawer reuses", () => {
       createEventSchema.safeParse({ ...valid, youtubeLink: "https://vimeo.com/1" }).success,
     ).toBe(false);
     expect(
-      createEventSchema.safeParse({ ...valid, youtubeLink: "https://youtu.be/abc" }).success,
+      createEventSchema.safeParse({ ...valid, youtubeLink: "https://youtu.be/abc123XYZ_-" })
+        .success,
     ).toBe(true);
   });
 

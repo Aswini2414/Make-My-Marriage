@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 10, 2026 (Phase 6, step 6C: Find vendors) · **Branch:** `dev` · **Last feature commit:** Phase 6, step 6C, Find vendors (see `git log`)
+**Last updated:** Dec 14, 2026 (Phase 7, step 7A: wedding website backend) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7A, wedding website backend (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -16,13 +16,23 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | ✅ Done (5A–5D) |
 | 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
-| 7. Wedding website and live stream | ⬜ Not started |
+| 7. Wedding website and live stream | 🟨 In progress (7A backend done; 7B pages next) |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** Phase 7 (wedding website and live stream). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** Phase 7, step 7B (the Website settings page and the public `/w/<slug>` page, on the 7A API). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 7, step 7A: the wedding website backend (no UI)
+
+- Settings live on the wedding (`slug`, `theme`, `websitePublished`, `galleryEnabled`, new `coverFileId`) and on its events (`youtubeLink`, reused as the live link). No new collection. Code: `modules/website/` (`service`, `public`, `schema`, `youtube`, `live`, `limits`, `http`), `lib/robots.ts`.
+- Admin API (`app/api/wedding/website/`): `GET`/`PATCH` settings (Admin or Manager: theme, gallery), `PUT slug`, `POST publish`, `POST unpublish` (Admin only), `PUT`/`DELETE cover` (Admin or Manager), `PUT live-links/:eventId` (Admin or Manager). `GET /api/wedding/slug-available` is now rate limited (60 per 10 minutes per member).
+- Public API, no login: `GET /api/public/w/:slug` (allow-listed fields only, `s-maxage=60`) and `GET /api/public/w/:slug/cover` (the photo's bytes, streamed). Unknown, unpublished and malformed addresses give the same 404 body and headers. Both are limited to 120 a minute per IP and send `X-Robots-Tag: noindex, nofollow`.
+- YouTube: `youtube.com/watch?v=`, `youtube.com/live/<id>` and `youtu.be/<id>` (hosts youtube.com, www., m.), https only, no credentials or port, 11-character id. Stored as `https://www.youtube.com/watch?v=<id>`; the embed is `https://www.youtube-nocookie.com/embed/<id>`. `embed/`, `shorts/`, playlists, channels and handles are refused with their own messages. The events API stores the same normalised form.
+- Cover: uses the S2 files flow with `purpose: "cover"` (JPEG, PNG, WebP, 5 MB). Setting one claims the file in a transaction; replacing or removing deletes the old file and its object. `cleanupStaleFiles` also removes a confirmed cover nobody set within 24 hours. `deleteWedding` already removes the files and the folder.
+- Seed (`_dev`): the sample wedding gets theme `kalyanam`, is published, and the Muhurtham event gets a live link. Not re-run against the dev database in this step.
+- Tests: `tests/modules/website.test.ts` (48), `tests/modules/youtube.test.ts` (55), plus updated events, files, weddings and models tests. Full suite 1230 passing; typecheck, lint and `npm run build` clean.
 
 ### Phase 6, step 6C: Find vendors
 
@@ -481,7 +491,7 @@ A manual end-to-end test found 15 problems; all are fixed and re-checked in Chro
 
 ## Not started yet
 
-Phases 7–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money, Vendors (My vendors and Find vendors) and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
+Phases 7B–9. Every `(dashboard)` page except Dashboard, Events, Tasks, Guests, Invitations, Money, Vendors (My vendors and Find vendors) and Members is still a placeholder heading, and so are the public pages `/w` and `/u`.
 
 ## Decisions made during the build
 
@@ -489,6 +499,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 14, 2026 | **Wedding website backend (7A).** (1) Themes are `kalyanam`, `jasmine`, `studio`, `blush` (default `kalyanam`); the old names (classic, floral, modern, royal) read as `kalyanam`, so no migration. (2) The website address, publish and unpublish are Admin only; theme, cover, live links and the gallery toggle are Admin or Manager. PRD roles section and api-design updated. (3) YouTube accepts watch, live and youtu.be links only. (4) The live link reuses `events.youtubeLink`; there is no separate `liveStreamUrl`. (5) `weddings.coverPhotoKey` is replaced by `coverFileId`. (6) The cover is streamed through `/api/public/w/:slug/cover`, not redirected, so no storage host or key is ever in a response; the bucket stays private. (7) `robots.txt` now disallows `/api/`, `/w/`, `/i/`, `/u/`; a crawler that obeys it never sees the noindex, so the header and meta tag stay as a second layer. (8) The public payload has no city and no end time (neither exists in the data) and adds event `type` and `isLiveNow` (api-design). (9) A changed address is free at once and the old one does not redirect. (10) `PATCH /api/wedding` no longer accepts slug, theme, websitePublished or galleryEnabled. |
 | Dec 11, 2026 | Phase 6C, manual test fixes: after "Add to my vendors" focus moves to "Open vendor", and after reporting to "Reported. Thank you." (the pressed button disappeared and focus fell to the page top); the directory filters live in the address bar (`?category=&city=&q=`, city always written so a cleared city stays cleared) and are read in the browser, so Back from a vendor page brings them back (Next reuses the first render on Back, so server props were stale); odd address-bar values are cleaned, not sent to the API. Code-review fixes: Load more ignores a cursor that belongs to older filters; "Open vendor" picks up the vendor id from a later load; the first load is not delayed in dev strict mode. Checked in Chrome with throwaway entries (removed afterwards): Load more to the end with no duplicates, markup in a name shown as text, `javascript:` and `http:` links not rendered, brackets in the name search, lower-case city, offline error and retry, add and report offline, header Add vendor with sharing (shows as In your vendors), Escape and focus return, 320 to 1280px. |
 | Dec 10, 2026 | Phase 6C, asked and approved: browse `category` and `city` are optional (new index for browsing without them); browse leaves out entries this wedding has reported; directory items carry `myVendorId` (this wedding's own vendor id) when `inMyList`. My calls: `mapsSearchUrl` trims the trailing space when there is no city; `Modal` `sheet` and `SearchBox` `pill` props; the directory grid ignores clicks while it reloads, so an Add never lands on a card about to be replaced; directory filters wait 300 ms after typing. |
 | Dec 10, 2026 | Phase 6B, manual test and code-review fixes: the "Add payment" link is used once (a later Add expense has no vendor, and the link leaves the address bar); an expense whose vendor was deleted shows "<name> (deleted)" in the Vendor field, and choosing No vendor clears the kept name; Back to a later vendor page is no longer reset to page 1 while the list reloads; address-bar filters the API would refuse are dropped instead of failing `/vendors`; "View in Money" opens that payment's day for the vendor; upper-case ids in `?vendor=` work; the vendor page shows saved edits even if its reload fails; an overpaid vendor keeps "Left to pay ₹0" and a full bar with the note; no quote and no payments shows only "No payments yet" (as in the design); the receipt upload's "testing locally" message only shows on loopback and private addresses. |

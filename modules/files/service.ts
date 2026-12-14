@@ -204,20 +204,22 @@ export async function claimForDelete(
 }
 
 /**
- * Gives a ready receipt to an expense, inside the expense's transaction. Returns false when the
- * file can't be used: missing, another wedding's, unfinished, being deleted, or already taken.
+ * Gives a ready file of this purpose to its owner (an expense for a receipt, the website for a
+ * cover photo), inside the owner's transaction. Returns false when the file can't be used:
+ * missing, another wedding's, another purpose, unfinished, being deleted, or already taken.
  * Two requests for one file conflict on this write, so only one of them can win.
  */
-export async function attachReceipt(
+export async function attachFile(
   weddingId: Types.ObjectId,
   fileId: Types.ObjectId,
+  purpose: "receipt" | "cover",
   session: ClientSession,
 ): Promise<boolean> {
   const file = await FileRecord.findOneAndUpdate(
     {
       _id: fileId,
       weddingId,
-      purpose: "receipt",
+      purpose,
       status: "ready",
       deleteFailedAt: { $exists: false },
       attachedAt: { $exists: false },
@@ -228,11 +230,18 @@ export async function attachReceipt(
   return !!file;
 }
 
+/** A receipt for an expense: `attachFile` for the purpose "receipt". */
+export const attachReceipt = (
+  weddingId: Types.ObjectId,
+  fileId: Types.ObjectId,
+  session: ClientSession,
+) => attachFile(weddingId, fileId, "receipt", session);
+
 /**
- * Marks the receipt an expense is letting go of, inside the expense's transaction, so the two
- * commit together. Even if nothing runs after that, the cleanup sees the mark and removes the file.
+ * Marks the file its owner is letting go of, inside the owner's transaction, so the two commit
+ * together. Even if nothing runs after that, the cleanup sees the mark and removes the file.
  */
-export async function releaseReceipt(
+export async function releaseFile(
   weddingId: Types.ObjectId,
   fileId: Types.ObjectId,
   session: ClientSession,
@@ -244,11 +253,14 @@ export async function releaseReceipt(
   );
 }
 
+export const releaseReceipt = releaseFile;
+
 /**
- * Removes the receipt an expense has just let go of. Never throws, so the expense change stands
- * even when storage fails: the file is left marked, and the cleanup finishes it.
+ * Removes the file its owner has just let go of (a receipt, or a replaced cover photo). Never
+ * throws, so the owner's change stands even when storage fails: the file is left marked, and the
+ * cleanup finishes it.
  */
-export async function deleteReceiptFile(
+export async function deleteReleasedFile(
   weddingId: Types.ObjectId,
   fileId: Types.ObjectId,
 ): Promise<void> {
@@ -259,9 +271,11 @@ export async function deleteReceiptFile(
     await removeRecord(file);
   } catch {
     // Ids only: never a key or a setting.
-    console.error(`[files] receipt ${fileId} of wedding ${weddingId} left for the cleanup`);
+    console.error(`[files] file ${fileId} of wedding ${weddingId} left for the cleanup`);
   }
 }
+
+export const deleteReceiptFile = deleteReleasedFile;
 
 /**
  * Takes the record out and lowers the wedding's counter by the size of the record that was

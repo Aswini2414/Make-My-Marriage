@@ -36,8 +36,8 @@ Each wedding workspace has two logged-in roles, Admin and Manager. Guests and ph
 
 | Role | Who it is | Logs in? | What they can do |
 | --- | --- | --- | --- |
-| Admin | The person who creates the workspace, plus anyone they make Admin, such as the bride and the groom | Yes | Everything in every module, plus adding and removing members and changing roles. |
-| Manager | Family members and helpers added by an Admin | Yes | Everything in every module, including Money, except member management. |
+| Admin | The person who creates the workspace, plus anyone they make Admin, such as the bride and the groom | Yes | Everything in every module, plus adding and removing members, changing roles, and changing the website address and publishing or unpublishing the website. |
+| Manager | Family members and helpers added by an Admin | Yes | Everything in every module, including Money, except member management and the website address and publishing (the theme, cover photo, live links and gallery toggle are theirs to change). |
 | Guest | Invited guests and photographers | No | View their invitation and invited events, RSVP with number attending, view the wedding website and gallery, upload photos by QR code. |
 
 Bride and groom are not roles. Their names are details of the wedding, entered by an Admin.
@@ -150,7 +150,7 @@ Vendors are found in two ways at no cost. No Google Cloud account or API is used
 
 ### 6. Wedding website
 
-- Each wedding gets a website at an address built from the bride's and groom's names, such as `make-my-marriage.vercel.app/w/priya-weds-ravi`. Admins can adjust the address.
+- Each wedding gets a website at an address built from the bride's and groom's names, such as `make-my-marriage.vercel.app/w/priya-weds-ravi`. Admins can adjust the address; a changed address takes effect at once and the old one does not redirect.
 - Shows the bride's and groom's names, the cover photo and the wedding date.
 - Lists every event with its name, date, time, venue, dress code and map.
 - If a YouTube Live link is set for an event, the live stream shows under that event.

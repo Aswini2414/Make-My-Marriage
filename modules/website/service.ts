@@ -1,0 +1,179 @@
+import "server-only";
+import { connectDb, inTransaction, isDuplicateKey } from "@/lib/db";
+import { appUrl } from "@/lib/env";
+import { ApiError } from "@/lib/errors";
+import { toObjectId } from "@/lib/ids";
+import { attachFile, deleteReleasedFile, releaseFile } from "@/modules/files/service";
+import { Event } from "@/modules/events/model";
+import { Wedding } from "@/modules/weddings/model";
+import { THEMES, toTheme } from "@/modules/weddings/schema";
+import { assertSlugUsable } from "@/modules/weddings/service";
+import type { UpdateWebsiteInput } from "./schema";
+import { embedUrlFor } from "./youtube";
+
+// The website settings of one wedding. Every function takes weddingId first and filters by it.
+// The settings live on the wedding and on its events; nothing here has a record of its own.
+
+export type LiveLinkView = {
+  eventId: string;
+  youtubeLink: string | null;
+  embedUrl: string | null;
+};
+
+export type WebsiteView = {
+  slug: string;
+  path: string;
+  url: string;
+  theme: string;
+  themes: readonly string[];
+  published: boolean;
+  galleryEnabled: boolean;
+  coverFileId: string | null;
+  liveLinks: (LiveLinkView & { name: string; date: string; time: string })[];
+};
+
+const COVER_MESSAGE = "Choose a photo you have just uploaded.";
+
+export async function getWebsite(weddingId: string): Promise<WebsiteView> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  const [wedding, events] = await Promise.all([
+    Wedding.findById(wid).select("slug theme websitePublished galleryEnabled coverFileId").lean(),
+    Event.find({ weddingId: wid })
+      .select("name date time youtubeLink")
+      .sort({ date: 1, time: 1, _id: 1 })
+      .lean(),
+  ]);
+  if (!wedding) throw new ApiError("NOT_FOUND");
+  const path = `/w/${wedding.slug}`;
+  return {
+    slug: wedding.slug,
+    path,
+    url: `${appUrl().replace(/\/$/, "")}${path}`,
+    theme: toTheme(wedding.theme),
+    themes: THEMES,
+    published: wedding.websitePublished,
+    galleryEnabled: wedding.galleryEnabled,
+    coverFileId: wedding.coverFileId ? String(wedding.coverFileId) : null,
+    liveLinks: events.map((e) => ({
+      eventId: String(e._id),
+      name: e.name,
+      date: e.date,
+      time: e.time,
+      youtubeLink: e.youtubeLink ?? null,
+      embedUrl: embedUrlFor(e.youtubeLink) ?? null,
+    })),
+  };
+}
+
+export async function updateWebsite(
+  weddingId: string,
+  input: UpdateWebsiteInput,
+): Promise<WebsiteView> {
+  await connectDb();
+  const found = await Wedding.updateOne({ _id: toObjectId(weddingId) }, { $set: input });
+  if (!found.matchedCount) throw new ApiError("NOT_FOUND");
+  return getWebsite(weddingId);
+}
+
+/** Admins only (the route checks). Effective at once; the old address is not kept. */
+export async function changeSlug(weddingId: string, slug: string): Promise<WebsiteView> {
+  await connectDb();
+  assertSlugUsable(slug);
+  try {
+    const found = await Wedding.updateOne({ _id: toObjectId(weddingId) }, { $set: { slug } });
+    if (!found.matchedCount) throw new ApiError("NOT_FOUND");
+  } catch (err) {
+    // The unique index decides, so two requests for one address can't both win.
+    if (isDuplicateKey(err)) {
+      throw new ApiError("SLUG_TAKEN", "That address is already used by another wedding.");
+    }
+    throw err;
+  }
+  return getWebsite(weddingId);
+}
+
+/** Admins only (the route checks). */
+export async function setPublished(weddingId: string, published: boolean): Promise<WebsiteView> {
+  await connectDb();
+  const found = await Wedding.updateOne(
+    { _id: toObjectId(weddingId) },
+    { $set: { websitePublished: published } },
+  );
+  if (!found.matchedCount) throw new ApiError("NOT_FOUND");
+  return getWebsite(weddingId);
+}
+
+/**
+ * Makes an uploaded, confirmed file the cover photo. The file is claimed and the wedding changed
+ * in one transaction, and the file it replaces is marked for deletion in the same transaction, so
+ * either all of it happens or none. The old object is deleted after the commit; if storage fails
+ * the cleanup finishes it.
+ */
+export async function setCover(weddingId: string, fileId: string): Promise<WebsiteView> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  const fid = toObjectId(fileId);
+  let replaced: typeof fid | undefined;
+  await inTransaction(async (session) => {
+    replaced = undefined;
+    const wedding = await Wedding.findById(wid).select("coverFileId").session(session).lean();
+    if (!wedding) throw new ApiError("NOT_FOUND");
+    // The same photo again: nothing to do (it is already attached).
+    if (wedding.coverFileId && String(wedding.coverFileId) === String(fid)) return;
+    // The same answer whatever is wrong with the file: missing, another wedding's, not a cover,
+    // not finished, being deleted or already used.
+    if (!(await attachFile(wid, fid, "cover", session))) {
+      throw new ApiError("VALIDATION_FAILED", COVER_MESSAGE, {
+        fields: { fileId: COVER_MESSAGE },
+      });
+    }
+    await Wedding.updateOne({ _id: wid }, { $set: { coverFileId: fid } }, { session });
+    if (wedding.coverFileId) {
+      replaced = wedding.coverFileId as typeof fid;
+      await releaseFile(wid, replaced, session);
+    }
+  });
+  if (replaced) await deleteReleasedFile(wid, replaced);
+  return getWebsite(weddingId);
+}
+
+/** Removes the cover photo and its file. Fine when there is none. */
+export async function removeCover(weddingId: string): Promise<WebsiteView> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  let replaced: ReturnType<typeof toObjectId> | undefined;
+  await inTransaction(async (session) => {
+    replaced = undefined;
+    const wedding = await Wedding.findById(wid).select("coverFileId").session(session).lean();
+    if (!wedding) throw new ApiError("NOT_FOUND");
+    if (!wedding.coverFileId) return;
+    replaced = wedding.coverFileId as ReturnType<typeof toObjectId>;
+    await Wedding.updateOne({ _id: wid }, { $unset: { coverFileId: 1 } }, { session });
+    await releaseFile(wid, replaced, session);
+  });
+  if (replaced) await deleteReleasedFile(wid, replaced);
+  return getWebsite(weddingId);
+}
+
+/** Sets (a normalised link) or clears (null) one event's YouTube link. */
+export async function setLiveLink(
+  weddingId: string,
+  eventId: string,
+  youtubeLink: string | null,
+): Promise<LiveLinkView> {
+  await connectDb();
+  const event = await Event.findOneAndUpdate(
+    { _id: toObjectId(eventId), weddingId: toObjectId(weddingId) },
+    youtubeLink ? { $set: { youtubeLink } } : { $unset: { youtubeLink: 1 } },
+    { returnDocument: "after" },
+  )
+    .select("youtubeLink")
+    .lean();
+  if (!event) throw new ApiError("NOT_FOUND");
+  return {
+    eventId,
+    youtubeLink: event.youtubeLink ?? null,
+    embedUrl: embedUrlFor(event.youtubeLink) ?? null,
+  };
+}

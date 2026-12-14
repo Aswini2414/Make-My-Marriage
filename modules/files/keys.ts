@@ -13,7 +13,7 @@ export const EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
 };
 
-const AREAS: Record<Purpose, string> = { receipt: "receipts", photo: "photos" };
+const AREAS: Record<Purpose, string> = { receipt: "receipts", cover: "cover", photo: "photos" };
 
 export function extensionFor(contentType: string): string | undefined {
   return Object.hasOwn(EXTENSIONS, contentType) ? EXTENSIONS[contentType] : undefined;

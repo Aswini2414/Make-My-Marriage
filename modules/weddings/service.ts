@@ -16,7 +16,7 @@ import { Rsvp } from "@/modules/rsvp/model";
 import { Task } from "@/modules/tasks/model";
 import { removeWeddingVendors } from "@/modules/vendors/dependents";
 import { Wedding, type WeddingAttrs } from "./model";
-import type { CreateWeddingInput, UpdateWeddingInput } from "./schema";
+import { type CreateWeddingInput, toTheme, type UpdateWeddingInput } from "./schema";
 import { baseSlug, isReservedSlug, slugCandidate } from "./slug";
 
 export type WeddingView = {
@@ -28,7 +28,7 @@ export type WeddingView = {
   theme: string;
   websitePublished: boolean;
   galleryEnabled: boolean;
-  coverPhotoKey: string | null;
+  coverFileId: string | null;
   rsvpCutoffDate: string | null;
 };
 
@@ -41,10 +41,10 @@ export function toWeddingView(w: WeddingDoc): WeddingView {
     groomName: w.groomName,
     weddingDate: w.weddingDate,
     slug: w.slug,
-    theme: w.theme,
+    theme: toTheme(w.theme),
     websitePublished: w.websitePublished,
     galleryEnabled: w.galleryEnabled,
-    coverPhotoKey: w.coverPhotoKey ?? null,
+    coverFileId: w.coverFileId ? String(w.coverFileId) : null,
     rsvpCutoffDate: w.rsvpCutoffDate ?? null,
   };
 }
@@ -117,7 +117,7 @@ export async function getWedding(weddingId: string): Promise<WeddingView> {
   return toWeddingView(wedding);
 }
 
-function assertSlugUsable(slug: string) {
+export function assertSlugUsable(slug: string) {
   if (isReservedSlug(slug)) {
     throw new ApiError("SLUG_RESERVED", "That address is reserved. Try another.");
   }
@@ -145,7 +145,6 @@ export async function updateWedding(
   input: UpdateWeddingInput,
 ): Promise<WeddingView> {
   await connectDb();
-  if (input.slug !== undefined) assertSlugUsable(input.slug);
   await assertCutoffNotAfterWedding(weddingId, input);
   const { rsvpCutoffDate, ...rest } = input;
   // null clears the cutoff date.
@@ -153,19 +152,12 @@ export async function updateWedding(
     rsvpCutoffDate === null
       ? { $set: rest, $unset: { rsvpCutoffDate: 1 } }
       : { $set: { ...rest, ...(rsvpCutoffDate ? { rsvpCutoffDate } : {}) } };
-  try {
-    const wedding = await Wedding.findByIdAndUpdate(toObjectId(weddingId), changes, {
-      returnDocument: "after",
-      runValidators: true,
-    }).lean();
-    if (!wedding) throw new ApiError("NOT_FOUND");
-    return toWeddingView(wedding);
-  } catch (err) {
-    if (isDuplicateKey(err)) {
-      throw new ApiError("SLUG_TAKEN", "That address is already used by another wedding.");
-    }
-    throw err;
-  }
+  const wedding = await Wedding.findByIdAndUpdate(toObjectId(weddingId), changes, {
+    returnDocument: "after",
+    runValidators: true,
+  }).lean();
+  if (!wedding) throw new ApiError("NOT_FOUND");
+  return toWeddingView(wedding);
 }
 
 export type SlugCheck = { available: true } | { available: false; suggestion: string };

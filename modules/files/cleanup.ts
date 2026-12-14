@@ -3,7 +3,7 @@ import { connectDb } from "@/lib/db";
 import { deleteObject } from "@/lib/storage";
 import { FileRecord } from "./model";
 import { claimForDelete, removeRecord } from "./service";
-import { PENDING_MAX_AGE_MS, UNATTACHED_MAX_AGE_MS } from "./schema";
+import { PENDING_MAX_AGE_MS, type Purpose, UNATTACHED_MAX_AGE_MS } from "./schema";
 
 /**
  * Deletes abandoned uploads: pending files older than 1 hour, confirmed receipts that no expense
@@ -20,7 +20,7 @@ export async function cleanupStaleFiles(now = new Date()) {
   };
   const unattached = {
     status: "ready" as const,
-    purpose: "receipt" as const,
+    purpose: { $in: ["receipt", "cover"] as Purpose[] },
     attachedAt: { $exists: false },
     confirmedAt: { $lt: new Date(now.getTime() - UNATTACHED_MAX_AGE_MS) },
   };

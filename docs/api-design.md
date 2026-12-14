@@ -178,7 +178,7 @@ Returns `204` and sets a new session cookie. Every other session stops working. 
 | --- | --- | --- | --- |
 | POST | `/api/weddings` | User, with no wedding | Create a workspace and become its first Admin |
 | GET | `/api/wedding` | Member | Wedding details and website settings |
-| PATCH | `/api/wedding` | Member | Update details and website settings |
+| PATCH | `/api/wedding` | Member | Update the wedding details (names, date, RSVP cut-off). Website settings have their own routes, see "Wedding website" |
 | GET | `/api/wedding/slug-available?slug=` | Member | Check a website address before saving |
 | DELETE | `/api/wedding` | Admin | Delete the workspace and all its data |
 | GET | `/api/members` | Member | Members and pending invites |
@@ -199,7 +199,7 @@ Returns `204` and sets a new session cookie. Every other session stops working. 
 
 // 201 Response
 { "wedding": { "id": "…", "brideName": "Priya", "groomName": "Ravi", "weddingDate": "2027-02-14",
-  "slug": "priya-weds-ravi", "theme": "classic", "websitePublished": false, "galleryEnabled": false } }
+  "slug": "priya-weds-ravi", "theme": "kalyanam", "websitePublished": false, "galleryEnabled": false } }
 ```
 
 - The slug is made from the names. If taken, a number is added, such as `priya-weds-ravi-2`.
@@ -213,21 +213,17 @@ Any of these fields can be sent:
 ```json
 {
   "brideName"?: "Priya", "groomName"?: "Ravi", "weddingDate"?: "2027-02-14",
-  "coverPhotoKey"?: "weddings/…/cover.jpg",
-  "slug"?: "priya-and-ravi", "theme"?: "floral",
-  "websitePublished"?: true, "galleryEnabled"?: true,
   "rsvpCutoffDate"?: "2027-02-01"
 }
 ```
 
-- Returns `{ "wedding": { … } }`.
-- 409 `SLUG_TAKEN` if the address is used by another wedding. 400 `SLUG_RESERVED` for reserved words such as `api` or `dashboard`.
-- `coverPhotoKey` (cover photos are not built yet; it will use the files endpoints when they are).
+- Returns `{ "wedding": { … } }`, with `coverFileId` (the cover photo's file id, or `null`) in place of a stored key.
+- The address, theme, publishing, gallery toggle and cover photo are **not** changed here: they have their own routes under "Wedding website", so each can have its own role check. A body with only those fields is a 400 `VALIDATION_FAILED` ("Send at least one field to change").
 - 400 `VALIDATION_FAILED` if `weddingDate` is more than 2 years back or 10 years ahead, if a name has control characters, or if `rsvpCutoffDate` is after `weddingDate` (checked against the saved value when only one is sent).
 
 ### GET /api/wedding/slug-available
 
-Returns `{ "available": true }` or `{ "available": false, "suggestion": "priya-weds-ravi-2" }`.
+Returns `{ "available": true }` or `{ "available": false, "suggestion": "priya-weds-ravi-2" }`. It only says whether an address is free: it never returns anything about the wedding that uses it. The caller's own address is free. 400 `SLUG_RESERVED` for reserved words. Rate limited: 60 checks per user per 10 minutes, then 429 `RATE_LIMITED`.
 
 ### DELETE /api/wedding
 
@@ -367,7 +363,7 @@ Returns the event, plus its RSVP counts:
 
 ### PATCH /api/events/:id
 
-Takes any event fields. Send `null` to clear an optional field, such as `"youtubeLink": null`. Returns `{ "event": { … } }`.
+Takes any event fields. Send `null` to clear an optional field, such as `"youtubeLink": null`. `youtubeLink` follows the YouTube link rules under "Wedding website" and is stored in its normal form. Returns `{ "event": { … } }`.
 
 ### GET /api/events/:id/delete-impact
 
@@ -837,7 +833,7 @@ All file endpoints need **Admin or Manager** access and are scoped to the member
 
 ```json
 // Request
-{ "purpose": "receipt", "contentType": "image/jpeg", "sizeBytes": 850000, "fileName": "bill.jpg" }
+{ "purpose": "receipt", "contentType": "image/jpeg", "sizeBytes": 850000, "fileName": "bill.jpg" }  // or "purpose": "cover"
 
 // 201 Response
 { "fileId": "…", "uploadUrl": "https://…backblazeb2.com/…",
@@ -847,9 +843,10 @@ All file endpoints need **Admin or Manager** access and are scoped to the member
 | `purpose` | Allowed types | Size limit |
 | --- | --- | --- |
 | `receipt` | JPEG, PNG, WebP | 5 MB |
+| `cover` | JPEG, PNG, WebP | 5 MB |
 
-- Other purposes (`photo` comes with guest uploads in Phase 8, a cover photo later) answer 400 `VALIDATION_FAILED`.
-- `fileName` is for display only. It is cleaned and cut to 120 characters, and never becomes part of the stored key. The key is `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>`, with the extension chosen from the content type.
+- Other purposes (`photo` comes with guest uploads in Phase 8) answer 400 `VALIDATION_FAILED`.
+- `fileName` is for display only. It is cleaned and cut to 120 characters, and never becomes part of the stored key. The key is `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>` (`cover/` for a cover photo), with the extension chosen from the content type.
 - The server records the file as `pending`. The browser sends `PUT` to `uploadUrl` with exactly the returned `headers`, within 5 minutes, then calls confirm.
 - 413 `FILE_TOO_LARGE` over the limit. A size of 0 or less is 400 `VALIDATION_FAILED`. 400 `FILE_TYPE_NOT_ALLOWED` for other types. 409 `STORAGE_FULL` if this file would take the wedding over its storage cap (2 GiB unless `STORAGE_WEDDING_CAP_BYTES` says otherwise), counting ready and pending files. 429 `RATE_LIMITED` after 30 requests an hour per user. 503 `STORAGE_UNAVAILABLE` if storage can't be reached.
 
@@ -876,7 +873,7 @@ Only for a `ready` file in this wedding. A pending file answers 404.
 
 #### DELETE /api/files/:id
 
-Deletes the object from storage, then the record, and lowers `weddings.storageUsedBytes`. 204. A receipt that an expense holds can't be deleted here (409 `FILE_IN_USE`): change or delete the expense instead. If storage can't delete the object, the record stays (marked to retry) and the answer is 503 `STORAGE_UNAVAILABLE`.
+Deletes the object from storage, then the record, and lowers `weddings.storageUsedBytes`. 204. A receipt that an expense holds, or a cover photo the website uses, can't be deleted here (409 `FILE_IN_USE`): change or delete the expense, or change the cover, instead. If storage can't delete the object, the record stays (marked to retry) and the answer is 503 `STORAGE_UNAVAILABLE`.
 
 ## Vendors
 
@@ -1241,6 +1238,81 @@ Returns `{ "items": [ { "fileName": "reception/0001-kiran.jpg", "url": "https://
 { "usedBytes": 1288490188, "capBytes": 2147483648, "photoCount": 612 }
 ```
 
+## Wedding website
+
+The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`, `theme`, `websitePublished`, `galleryEnabled`, `coverFileId`) and on each event (`youtubeLink`), so there is no second record to keep in step. What guests see is under "Guest-facing endpoints".
+
+| Method | Path | Access | Does |
+| --- | --- | --- | --- |
+| GET | `/api/wedding/website` | Member | Settings, the share link and every event's live link |
+| PATCH | `/api/wedding/website` | Member | Change the theme or the gallery toggle |
+| PUT | `/api/wedding/website/slug` | **Admin** | Change the website address |
+| POST | `/api/wedding/website/publish` | **Admin** | Make the website visible to anyone with the link |
+| POST | `/api/wedding/website/unpublish` | **Admin** | Hide it again |
+| PUT | `/api/wedding/website/cover` | Member | Use an uploaded file as the cover photo |
+| DELETE | `/api/wedding/website/cover` | Member | Remove the cover photo |
+| PUT | `/api/wedding/website/live-links/:eventId` | Member | Set or clear one event's YouTube link |
+
+"Member" means Admin or Manager. Only Admins can change the address, publish and unpublish; a Manager gets 403 `FORBIDDEN`.
+
+### GET /api/wedding/website
+
+```json
+{ "website": {
+    "slug": "priya-weds-ravi", "path": "/w/priya-weds-ravi", "url": "https://…/w/priya-weds-ravi",
+    "theme": "kalyanam", "themes": ["kalyanam", "jasmine", "studio", "blush"],
+    "published": false, "galleryEnabled": false,
+    "coverFileId": "…" | null,
+    "liveLinks": [
+      { "eventId": "…", "name": "Muhurtham", "date": "2027-02-14", "time": "07:30",
+        "youtubeLink": "https://www.youtube.com/watch?v=…" | null,
+        "embedUrl": "https://www.youtube-nocookie.com/embed/…" | null }
+    ] } }
+```
+
+To show the cover photo in the dashboard, ask `GET /api/files/:coverFileId/download-url`.
+
+### PATCH /api/wedding/website
+
+`{ "theme"?: "jasmine", "galleryEnabled"?: true }`. Returns the same `{ "website": { … } }`. 400 `VALIDATION_FAILED` for an unknown theme or an empty body. Themes: `kalyanam` (default), `jasmine`, `studio`, `blush`.
+
+### PUT /api/wedding/website/slug
+
+`{ "slug": "priya-and-ravi" }`. Returns `{ "website": { … } }`.
+
+- 3 to 60 characters: lowercase letters, digits and single hyphens, never at the start or end. Capitals are lowercased.
+- 400 `SLUG_RESERVED` for reserved words (`api`, `app`, `admin`, `dashboard`, `login`, `i`, `u`, `w`, `dev`, `www`, the app's own page names and similar). 409 `SLUG_TAKEN` if another wedding has it.
+- It takes effect at once. **The old address is not redirected:** it stops working immediately, and anyone can take it, so links already shared break. The app says so before saving.
+- The suggested address at sign-up is `bride-weds-groom`, with `-2`, `-3` and so on if taken.
+
+### POST /api/wedding/website/publish and /unpublish
+
+No body. Return `{ "website": { … } }`. Unpublishing takes effect on the public routes within a minute (their responses are cached for at most 60 seconds). A published site needs no cover photo or live link.
+
+### PUT /api/wedding/website/cover
+
+`{ "fileId": "…" }`, a file from the uploads flow: `POST /api/files/upload-url` with `"purpose": "cover"`, `PUT` to the link, `POST /api/files/:id/confirm`. Returns `{ "website": { … } }`.
+
+- The file must be this wedding's, `ready`, with purpose `cover`, and not used or being deleted. Otherwise 400 `VALIDATION_FAILED` with `fields.fileId`.
+- Setting a new cover deletes the old file (object and record) and gives back its storage. If storage can't delete it, the cover still changes and the cleanup finishes the delete.
+- A cover that nobody sets within 24 hours of upload is removed by the cleanup, like an unused receipt.
+- Browser-side shrinking is the page's job; the server only enforces the type (JPEG, PNG, WebP) and the 5 MB cap.
+
+### DELETE /api/wedding/website/cover
+
+Removes the cover and deletes its file. Returns `{ "website": { … } }` (and works when there is none).
+
+### PUT /api/wedding/website/live-links/:eventId
+
+`{ "url": "https://www.youtube.com/live/abc123XYZ_-" }` or `{ "url": null }` to clear. Returns `{ "liveLink": { "eventId", "youtubeLink", "embedUrl" } }`. Another wedding's event is 404 `NOT_FOUND`. `PATCH /api/events/:id` with `youtubeLink` follows the same rules.
+
+**YouTube link rules** (an event's `youtubeLink`):
+
+- Accepted: `https://youtube.com/watch?v=ID`, `https://youtube.com/live/ID` and `https://youtu.be/ID`, also on `www.` and `m.` hosts. `ID` is 11 characters: letters, digits, `-` and `_`.
+- Stored in one normal form, `https://www.youtube.com/watch?v=ID`: a playback time, a playlist or tracking parameter is dropped.
+- Rejected, each with a clear message (400 `VALIDATION_FAILED`, `fields.youtubeLink` or `fields.url`): `http:`, any other host (including look-alikes such as `youtube.com.example.com`), a username, password or port, `embed/` and `shorts/` links, playlists, channels and `@handles`, and a missing or malformed id.
+- The site embeds the video from `https://www.youtube-nocookie.com/embed/ID`. An `embedUrl` is returned wherever a link is returned.
+
 ## Guest-facing endpoints
 
 These serve guests and photographers, who never log in. They live under `/api/public/` and carry no session cookie. Pages at `/w/<slug>`, `/i/<token>` and `/u/<token>` are rendered on the server with the same data, so these endpoints are mainly for actions and for loading more.
@@ -1256,6 +1328,8 @@ These serve guests and photographers, who never log in. They live under `/api/pu
 | POST | `/api/public/upload/:token/urls` | Token | Signed upload URLs for a batch of photos |
 | POST | `/api/public/upload/:token/complete` | Token | Save the photos that uploaded |
 
+**Search engines.** Every page under `/w/`, `/i/` and `/u/` and every `/api/public/` answer is sent with `X-Robots-Tag: noindex, nofollow`, and the pages also carry a `robots` meta tag. `/robots.txt` additionally disallows `/api/`, `/w/`, `/i/` and `/u/`. (A crawler that obeys robots.txt never reads the `noindex`, so a blocked address could still be shown as a bare link if another site links to it; the header and the meta tag cover crawlers that ignore robots.txt.)
+
 An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the same message, so links can't be guessed by trying. An address that makes 20 such misses in 15 minutes gets 429 `RATE_LIMITED` on its next unknown link for the rest of the window. The token is checked first and only misses count, so a working link is never held back, not even by other people's mistakes from the same address. The replies are never cached.
 
 ### GET /api/public/w/:slug
@@ -1263,20 +1337,30 @@ An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the sa
 ```json
 {
   "wedding": { "brideName": "Priya", "groomName": "Ravi", "weddingDate": "2027-02-14",
-               "coverPhotoUrl": "https://…", "theme": "floral", "galleryEnabled": true },
+               "theme": "kalyanam", "galleryEnabled": true,
+               "coverUrl": "/api/public/w/priya-weds-ravi/cover?v=3fa9c2d1" },
   "events": [
     { "name": "Sangeet Night", "type": "Sangeet", "date": "2027-02-12", "time": "18:30",
-      "venueName": "…", "address": "…", "mapLink": "…", "dressCode": "…",
-      "youtubeLink": "…", "isLiveNow": false }
+      "venueName": "…", "address": "…", "mapLink": "https://…", "dressCode": "…",
+      "youtubeEmbedUrl": "https://www.youtube-nocookie.com/embed/…", "isLiveNow": false }
   ]
 }
 ```
 
-- 404 `WEDDING_NOT_FOUND` if the slug is unknown or the website isn't published.
-- Event IDs and notes aren't included. Notes are for members only.
-- `isLiveNow` is true from 30 minutes before the event's time until 6 hours after, when a `youtubeLink` is set.
-- `coverPhotoUrl` is a signed link valid for 1 hour.
-- Sent with `X-Robots-Tag: noindex`.
+- This is **everything** a visitor gets. `coverUrl` is `null` without a cover photo. `address`, `dressCode`, `mapLink` and `youtubeEmbedUrl` are left out when not set. There is no wedding id, event id, file id or object key, no notes, and nothing about guests, RSVPs, headcounts, emails, phone numbers, invitations, tasks, vendors, money or members. The website has no city and no end time to show: neither is stored.
+- 404 `WEDDING_NOT_FOUND` if the slug is unknown **or** the website isn't published. The two answers are identical (same status, body and headers), so nobody can tell an unpublished wedding from one that doesn't exist.
+- `isLiveNow` is true from 30 minutes before the event's time until 6 hours after (Indian time), when a link is set.
+- `mapLink` is only returned when it starts with `https://`. A saved YouTube link that isn't in the accepted form is not returned.
+- The theme is always one of the four names.
+- Rate limit: 120 requests a minute per address, then 429 `RATE_LIMITED`.
+- Headers: `X-Robots-Tag: noindex, nofollow`. A found site is sent with `Cache-Control: public, max-age=0, s-maxage=60`, so an unpublish reaches visitors within a minute; a 404 is `no-store`.
+
+### GET /api/public/w/:slug/cover
+
+The cover photo for a published website, as the image itself (`image/jpeg`, `image/png` or `image/webp`), read by the server from private storage and sent on. The address uses `?v=` only to bring a new photo past caches. 404 `WEDDING_NOT_FOUND` (the same answer as above) when the site is unknown or unpublished, or has no cover.
+
+- It is streamed rather than redirected on purpose: a redirect would hand out a signed storage link, which contains the storage host and the object key. No key, bucket or signed link appears in any response.
+- Headers: `Cache-Control: public, max-age=60, s-maxage=60` (so unpublishing hides it within a minute), `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`, `X-Robots-Tag: noindex, nofollow`. Same rate limit as above.
 
 ### GET /api/public/w/:slug/photos
 

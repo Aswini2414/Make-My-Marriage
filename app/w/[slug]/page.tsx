@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connectDb } from "@/lib/db";
+import { noindexMetadata } from "@/lib/robots";
 import { Wedding } from "@/modules/weddings/model";
 
 // Public wedding website, rendered on the server. Built in Phase 7.
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = noindexMetadata;
 
 export default async function WeddingWebsitePage(props: PageProps<"/w/[slug]">) {
   const { slug } = await props.params;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { hasNoControlChars, NO_CONTROL_CHARS } from "@/modules/auth/schema";
 import { calendarDate } from "@/modules/weddings/schema";
+import { youtubeLinkField } from "@/modules/website/youtube";
 
 // Zod schemas for the event routes, shared by the Events page and the API.
 // Field rules mirror "events" in docs/database-design.md. No server-only imports: the
@@ -59,16 +60,6 @@ const httpsUrl = (message: string) =>
       }
     }, message);
 
-const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"]);
-
-const youtubeUrl = httpsUrl("Enter a YouTube link that starts with https://.").refine((v) => {
-  try {
-    return YOUTUBE_HOSTS.has(new URL(v).hostname);
-  } catch {
-    return false;
-  }
-}, "Enter a youtube.com or youtu.be link.");
-
 const time = z
   .string({ error: "Enter a time like 18:30." })
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time like 18:30.");
@@ -91,7 +82,7 @@ const eventFields = {
     .trim()
     .max(1000, "Use at most 1000 characters.")
     .refine((v) => !NOTES_CONTROL.test(v), NO_CONTROL_CHARS),
-  youtubeLink: youtubeUrl,
+  youtubeLink: youtubeLinkField,
 };
 
 // An empty optional field is left out, so the form's empty strings count as "not set".

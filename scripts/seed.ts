@@ -19,6 +19,7 @@ import type { ExpenseCategory, PaymentMode } from "@/modules/money/schema";
 import { SharedVendor, Vendor } from "@/modules/vendors/model";
 import { matchKeyOf } from "@/modules/vendors/share";
 import { Wedding } from "@/modules/weddings/model";
+import { THEMES } from "@/modules/weddings/schema";
 import {
   DIRECTORY_ENTRIES,
   EXPENSE_VENDOR_LINKS,
@@ -296,6 +297,30 @@ async function addVendors(
   return true;
 }
 
+// The sample website: the default theme, published, and a live link on the Muhurtham event (a
+// public sample video, in the one form the API stores). Safe to run again: it only fills what is
+// missing, so a theme chosen in the dashboard stays.
+const SAMPLE_LIVE_LINK = "https://www.youtube.com/watch?v=jfKfPfyJRdk";
+
+async function addWebsite(weddingId: mongoose.Types.ObjectId): Promise<boolean> {
+  const wedding = await Wedding.findById(weddingId).select("theme websitePublished").lean();
+  if (!wedding) return false;
+  let changed = false;
+  if (!THEMES.includes(wedding.theme as (typeof THEMES)[number])) {
+    await Wedding.updateOne({ _id: weddingId }, { $set: { theme: "kalyanam" } });
+    changed = true;
+  }
+  if (!wedding.websitePublished) {
+    await Wedding.updateOne({ _id: weddingId }, { $set: { websitePublished: true } });
+    changed = true;
+  }
+  const live = await Event.updateOne(
+    { weddingId, name: "Muhurtham", youtubeLink: { $exists: false } },
+    { $set: { youtubeLink: SAMPLE_LIVE_LINK } },
+  );
+  return changed || live.modifiedCount > 0;
+}
+
 async function main() {
   if (process.env.NODE_ENV === "production") {
     throw new Error("Refusing to seed: NODE_ENV is production. db:seed is for development only.");
@@ -312,8 +337,9 @@ async function main() {
     for (const e of await Event.find({ weddingId: sample._id })) known.set(e.name, e._id);
     const added = await addGifts(sample._id, sample.createdBy, known);
     const vendorsAdded = await addVendors(sample._id, known);
+    const websiteAdded = await addWebsite(sample._id);
     console.log(
-      `Seeding ${dbName}: the sample wedding already exists${added ? `; added ${GIFT_ROWS.length} sample gifts and ${GUESTS.length} guests` : ""}${vendorsAdded ? `; added ${SAMPLE_VENDORS.length} sample vendors and ${DIRECTORY_ENTRIES.length} directory entries` : ""}${added || vendorsAdded ? "" : ", nothing to do"}.`,
+      `Seeding ${dbName}: the sample wedding already exists${added ? `; added ${GIFT_ROWS.length} sample gifts and ${GUESTS.length} guests` : ""}${vendorsAdded ? `; added ${SAMPLE_VENDORS.length} sample vendors and ${DIRECTORY_ENTRIES.length} directory entries` : ""}${websiteAdded ? `; published the sample website at /w/${SLUG}` : ""}${added || vendorsAdded || websiteAdded ? "" : ", nothing to do"}.`,
     );
     console.log(`Sign in with ${SAMPLE_EMAIL} and the sample password from scripts/seed.ts.`);
     return;
@@ -361,9 +387,10 @@ async function main() {
 
   await addGifts(wedding._id, user._id, events);
   await addVendors(wedding._id, events);
+  await addWebsite(wedding._id);
 
   console.log(
-    `Seeded ${dbName}: Radha and Krishna, ${EVENTS.length} events, ${ROWS.length} expenses, ${GIFT_ROWS.length} gifts, ${SAMPLE_VENDORS.length} vendors.`,
+    `Seeded ${dbName}: Radha and Krishna, ${EVENTS.length} events, ${ROWS.length} expenses, ${GIFT_ROWS.length} gifts, ${SAMPLE_VENDORS.length} vendors, and a published website at /w/${SLUG}.`,
   );
   console.log(`Sign in with ${SAMPLE_EMAIL} and password ${SAMPLE_PASSWORD}`);
 }

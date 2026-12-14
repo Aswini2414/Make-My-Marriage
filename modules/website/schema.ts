@@ -1,0 +1,33 @@
+import { z } from "zod";
+import { slug, THEMES } from "@/modules/weddings/schema";
+import { youtubeLinkField } from "./youtube";
+
+// Zod schemas for the website routes. See "Wedding website" in docs/api-design.md. No
+// server-only imports.
+
+export { slug as websiteSlug } from "@/modules/weddings/schema";
+
+const FILE_MESSAGE = "Choose a photo you have just uploaded.";
+const fileId = z.string({ error: FILE_MESSAGE }).regex(/^[0-9a-f]{24}$/i, FILE_MESSAGE);
+
+/** Theme and gallery toggle: either or both. */
+export const updateWebsiteSchema = z
+  .object({ theme: z.enum(THEMES, "Choose one of the themes."), galleryEnabled: z.boolean() })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Send at least one field to change.");
+
+export const changeSlugSchema = z.object({ slug });
+
+export const coverSchema = z.object({ fileId });
+
+// An empty string clears the link, like null.
+export const liveLinkSchema = z.object({
+  url: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+    z.union([youtubeLinkField, z.null()]),
+  ),
+});
+
+export const eventIdParam = z.string().regex(/^[0-9a-f]{24}$/i);
+
+export type UpdateWebsiteInput = z.infer<typeof updateWebsiteSchema>;

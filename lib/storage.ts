@@ -107,6 +107,24 @@ export function createDownloadUrl(key: string) {
   );
 }
 
+/**
+ * The object's bytes, or null if it doesn't exist. Only for small files the server itself sends
+ * on (the website's cover photo, at most 5 MB): every other file is viewed through a signed link.
+ */
+export function getObjectBytes(key: string): Promise<Uint8Array | null> {
+  assertKey(key);
+  return guarded("read", async () => {
+    try {
+      const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+      return res.Body ? await res.Body.transformToByteArray() : null;
+    } catch (err) {
+      const e = err as { name?: string };
+      if (e.name === "NotFound" || e.name === "NoSuchKey") return null;
+      throw err;
+    }
+  });
+}
+
 /** The object's size and content type, or null if it doesn't exist. */
 export function headObject(key: string): Promise<{ size: number; contentType: string } | null> {
   assertKey(key);

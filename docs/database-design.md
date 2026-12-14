@@ -141,10 +141,10 @@ One document per workspace. It holds the wedding details and the website setting
 | `brideName` | String | Yes | 1 to 60 characters |
 | `groomName` | String | Yes | 1 to 60 characters |
 | `weddingDate` | String | Yes | `YYYY-MM-DD`. Drives the dashboard countdown |
-| `coverPhotoKey` | String | No | Object key of the cover photo |
-| `slug` | String | Yes | Unique. Lowercase letters, digits and hyphens, 3 to 60 characters. Suggested from the names, such as `priya-weds-ravi`, and editable by Admins |
-| `theme` | String | Yes | `classic`, `floral`, `modern` or `royal`. Default `classic` |
-| `websitePublished` | Boolean | Yes | Default `false`. When false, the website address shows "not available" |
+| `coverFileId` | ObjectId | No | Refers to `files` (purpose `cover`, `ready`, this wedding's). The cover photo of the website. Setting a new one, or removing it, deletes the old file. The object key is never returned by any API |
+| `slug` | String | Yes | Unique. Lowercase letters, digits and single hyphens (never at the start or end), 3 to 60 characters. Suggested from the names, such as `priya-weds-ravi`, and editable by Admins only. A change takes effect at once and the old address is not kept or redirected, so it is free for anyone |
+| `theme` | String | Yes | `kalyanam`, `jasmine`, `studio` or `blush`. Default `kalyanam`. A stored value outside this list (an older name) is read as `kalyanam` |
+| `websitePublished` | Boolean | Yes | Default `false`. When false, the website address shows "not available", exactly as for an address nobody uses. Only Admins change it |
 | `galleryEnabled` | Boolean | Yes | Default `false`. When true, the gallery shows on the website |
 | `rsvpCutoffDate` | String | No | `YYYY-MM-DD`. After it, RSVP answers become read-only |
 | `customEventTypes` | \[String\] | Yes | Default empty. Event types added with **+ Add new type**, up to 30, each 1 to 40 characters |
@@ -169,7 +169,7 @@ One document per event in the wedding.
 | `mapLink` | String | No | Must be an `https` URL |
 | `dressCode` | String | No | Up to 120 characters |
 | `notes` | String | No | Up to 1,000 characters |
-| `youtubeLink` | String | No | Must be a `youtube.com` or `youtu.be` URL. Shown as the live stream on the website |
+| `youtubeLink` | String | No | A YouTube video link in its normal form, `https://www.youtube.com/watch?v=<11-character id>`. The API accepts `youtube.com/watch?v=`, `youtube.com/live/` and `youtu.be/` links and stores this form; anything else is refused. Shown as the live stream on the website, embedded from `youtube-nocookie.com`. It is a field of the event, so it goes when the event does |
 
 **Default event types**, defined in code rather than in the database: Engagement, Haldi, Mehendi, Sangeet, Pellikuthuru / Pellikoduku, Wedding (Muhurtham), Reception, Vratham / Pooja. The type dropdown shows these first, then the wedding's custom types.
 
@@ -395,7 +395,7 @@ One uploaded file (a receipt now, photos later) and where it is in the upload. T
 | Field | Type | Req | Rules |
 | --- | --- | --- | --- |
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
-| `purpose` | String | Yes | `receipt` now. `photo` is reserved for Phase 8 |
+| `purpose` | String | Yes | `receipt` or `cover` (the website's cover photo). `photo` is reserved for Phase 8 |
 | `objectKey` | String | Yes | Unique. `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>`. The extension comes from `contentType`, never from the file name |
 | `contentType` | String | Yes | `image/jpeg`, `image/png` or `image/webp` for a receipt |
 | `sizeBytes` | Int | Yes | The declared size at first, replaced by the size storage reports when the upload is confirmed. 1 byte to 5 MB |
@@ -428,6 +428,8 @@ One document per counted action: a login attempt, an RSVP save, an upload reques
 | `rsvp:<guestId>` | RSVP saves | 20 | 1 hour |
 | `upload:<qrCodeId>:<ip>` | Upload URL requests | 10 | 10 minutes |
 | `upload-url:<userId>` | Upload links requested by a member through `/api/files/upload-url` | 30 | 1 hour |
+| `slug-check:<userId>` | Website address checks (`GET /api/wedding/slug-available`) | 60 | 10 minutes |
+| `site:ip:<ip>` | Reads of a public wedding website and its cover photo (found or not) | 120 | 1 minute |
 | `test-email:<weddingId>` | Test emails sent from the Invitations page | 10 | 1 hour |
 | `invite-miss:ip:<ip>` | Guest-link lookups with an unknown or regenerated token (only misses count) | 20 | 15 minutes |
 | `email:daily` | Every email the app sends: invitations, reminders, member invites, password resets | `EMAIL_DAILY_CAP` (90 with SMTP, 450 with the Gmail fallback) | 24 hours |
@@ -583,11 +585,12 @@ MongoDB doesn't enforce references between collections, so the app keeps them co
 | When this is deleted | The app also |
 | --- | --- |
 | A wedding | Deletes every stored object under `<prefix>/weddings/<weddingId>/` first (only when the wedding has files), then every document with its `weddingId` in all 13 wedding collections, and sets its members' memberships to `removed`. Its contribution to `sharedVendors` is removed first: an entry it published is deleted unless another wedding still shares the same business (then it stays, and belongs to that wedding), and its reports are withdrawn |
-| An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos keep their place, with `eventId` cleared |
+| An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos keep their place, with `eventId` cleared. Its YouTube link is a field of the event, so it goes with it and the website stops showing the event |
 | A guest | Deletes their `rsvps`, and clears `guestId` on their gifts. The gift's `giverName` stays |
 | A vendor | Clears `vendorId` on its expenses and keeps the vendor's name on them in `vendorName`. The expenses themselves stay, since the money was spent. If the vendor was shared, its contribution to `sharedVendors` is removed as above |
 | A photo | Deletes the full image and thumbnail from storage, and lowers `weddings.storageUsedBytes` |
 | A file (a receipt, or an expense with one) | Deletes the object from storage, then its `files` document, and lowers `weddings.storageUsedBytes` if it was `ready`. If storage fails, the document stays marked for a retry |
+| A cover photo (replaced or removed on the website settings) | Same as a file: `coverFileId` changes first, then the old object and its `files` document are deleted. An uploaded cover that is never set is removed by the cleanup after 24 hours |
 | A member (set to `removed`) | Leaves their tasks assigned to them, so the task list shows a removed member who needs reassigning. Records they created keep `createdBy` |
 
 Deleting an event shows a confirmation with what it touches, such as "Removes 120 RSVPs and 1 QR code".
@@ -605,7 +608,7 @@ Everything else is a single write and needs no transaction.
 
 ### Cleaning up abandoned uploads
 
-A browser can ask for an upload link and never finish. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It also removes `ready` receipts that no expense has taken 24 hours after they were confirmed (a panel closed without saving). A receipt that an expense lets go of is marked `deleteFailedAt` in the same transaction as the expense change, so a delete that never ran is retried like any other. The browser does not delete a file whose upload is unfinished (storage might still write it after the record had gone); the 1-hour pending cleanup does. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then.
+A browser can ask for an upload link and never finish. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It also removes `ready` receipts that no expense has taken 24 hours after they were confirmed (a panel closed without saving), and `ready` cover photos that the website settings have not taken in that time. A receipt that an expense lets go of is marked `deleteFailedAt` in the same transaction as the expense change, so a delete that never ran is retried like any other. The browser does not delete a file whose upload is unfinished (storage might still write it after the record had gone); the 1-hour pending cleanup does. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then.
 
 ### Keeping counters correct
 

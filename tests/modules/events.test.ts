@@ -63,13 +63,13 @@ describe("create and list", () => {
       mapLink: "https://maps.google.com/?q=novotel",
       dressCode: "Indo-western",
       notes: "Dinner after 8\nParking at the back",
-      youtubeLink: "https://youtu.be/abc123",
+      youtubeLink: "https://youtu.be/abc123XYZ_-",
     });
     expect(res.status).toBe(201);
     const { event } = await res.json();
     expect(event).toMatchObject({ ...sangeet, address: "Beach Road", guestCount: 0 });
     expect(event.id).toMatch(/^[0-9a-f]{24}$/);
-    expect(event.youtubeLink).toBe("https://youtu.be/abc123");
+    expect(event.youtubeLink).toBe("https://www.youtube.com/watch?v=abc123XYZ_-");
   });
 
   it("leaves out optional fields that were not set", async () => {
@@ -201,7 +201,7 @@ describe("validation", () => {
     const res = await create(userId, {
       ...sangeet,
       mapLink: "HTTPS://maps.google.com/x",
-      youtubeLink: "HTTPS://youtu.be/abc",
+      youtubeLink: "HTTPS://youtu.be/abc123XYZ_-",
     });
     expect(res.status).toBe(201);
     const { id } = (await res.json()).event as { id: string };
@@ -226,10 +226,10 @@ describe("validation", () => {
   it("accepts YouTube hosts", async () => {
     const { userId } = await admin();
     for (const url of [
-      "https://www.youtube.com/live/abc",
-      "https://youtube.com/watch?v=abc",
-      "https://m.youtube.com/watch?v=abc",
-      "https://youtu.be/abc",
+      "https://www.youtube.com/live/abc123XYZ_-",
+      "https://youtube.com/watch?v=abc123XYZ_-",
+      "https://m.youtube.com/watch?v=abc123XYZ_-",
+      "https://youtu.be/abc123XYZ_-",
     ]) {
       expect((await create(userId, { ...sangeet, youtubeLink: url })).status).toBe(201);
     }
@@ -263,7 +263,10 @@ describe("validation", () => {
 describe("update", () => {
   it("changes fields and clears optional ones with null", async () => {
     const { userId } = await admin();
-    const { id } = await createOk(userId, { ...sangeet, youtubeLink: "https://youtu.be/abc" });
+    const { id } = await createOk(userId, {
+      ...sangeet,
+      youtubeLink: "https://youtu.be/abc123XYZ_-",
+    });
     const res = await call(
       patchRoute,
       await request(`/api/events/${id}`, {

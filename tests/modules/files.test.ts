@@ -405,6 +405,23 @@ describe("cleanupStaleFiles", () => {
     expect(await used(weddingId)).toBe(1000);
   });
 
+  it("removes a confirmed cover nobody set within a day, but not an attached one", async () => {
+    const { userId, weddingId } = await member();
+    const loose = await uploaded(userId, { purpose: "cover" });
+    const used = await uploaded(userId, { purpose: "cover" });
+    await confirm(userId, loose.data.fileId);
+    await confirm(userId, used.data.fileId);
+    await FileRecord.updateOne({ _id: used.file._id }, { $set: { attachedAt: new Date() } });
+    const old = { $set: { confirmedAt: new Date(Date.now() - 25 * 3600_000) } };
+    await FileRecord.collection.updateOne({ _id: loose.file._id as never }, old);
+    await FileRecord.collection.updateOne({ _id: used.file._id as never }, old);
+    expect(await cleanupStaleFiles()).toEqual({ removed: 1, failed: 0 });
+    expect(await FileRecord.countDocuments({ _id: loose.file._id })).toBe(0);
+    expect(store.objects.has(loose.file.objectKey)).toBe(false);
+    expect(await FileRecord.countDocuments({ _id: used.file._id })).toBe(1);
+    expect(await Wedding.findById(weddingId).then((w) => w!.storageUsedBytes)).toBe(1000);
+  });
+
   it("keeps a record whose object can't be deleted and retries it next time", async () => {
     const { userId } = await member();
     const stale = await uploaded(userId);

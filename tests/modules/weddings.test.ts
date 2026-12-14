@@ -65,7 +65,7 @@ describe("POST /api/weddings", () => {
       groomName: "Ravi",
       weddingDate: "2027-02-14",
       slug: "priya-weds-ravi",
-      theme: "classic",
+      theme: "kalyanam",
       websitePublished: false,
       galleryEnabled: false,
     });
@@ -197,7 +197,7 @@ describe("GET and PATCH /api/wedding", () => {
       await request("/api/wedding", {
         method: "PATCH",
         userId: String(user._id),
-        body: { theme: "floral" },
+        body: { brideName: "Meera" },
       }),
     );
     expect(patch.status).toBe(403);
@@ -211,19 +211,12 @@ describe("GET and PATCH /api/wedding", () => {
       await request("/api/wedding", {
         method: "PATCH",
         userId: String(mine.user._id),
-        body: {
-          brideName: "Meera",
-          theme: "floral",
-          websitePublished: true,
-          rsvpCutoffDate: "2027-02-01",
-        },
+        body: { brideName: "Meera", rsvpCutoffDate: "2027-02-01" },
       }),
     );
     expect(res.status).toBe(200);
     expect((await res.json()).wedding).toMatchObject({
       brideName: "Meera",
-      theme: "floral",
-      websitePublished: true,
       rsvpCutoffDate: "2027-02-01",
     });
     expect((await Wedding.findById(other.weddingId))!.brideName).toBe("Priya");
@@ -244,35 +237,40 @@ describe("GET and PATCH /api/wedding", () => {
     expect((await Wedding.findById(weddingId))!.rsvpCutoffDate).toBeUndefined();
   });
 
-  it("refuses a taken or reserved address, and keeps the old one", async () => {
-    const mine = await createMember("admin");
-    await Wedding.create({
-      brideName: "A",
-      groomName: "B",
-      weddingDate: "2027-01-01",
-      slug: "taken-address",
-      createdBy: mine.user._id,
-    });
-    const patch = async (slug: string) =>
+  it("leaves the address, theme, publishing and gallery to the website routes", async () => {
+    const { user, weddingId } = await createMember("admin");
+    const before = (await Wedding.findById(weddingId))!;
+    const send = async (body: unknown) =>
       call(
         patchWedding,
-        await request("/api/wedding", {
-          method: "PATCH",
-          userId: String(mine.user._id),
-          body: { slug },
-        }),
+        await request("/api/wedding", { method: "PATCH", userId: String(user._id), body }),
       );
-    const taken = await patch("taken-address");
-    expect(taken.status).toBe(409);
-    expect((await errorOf(taken)).code).toBe("SLUG_TAKEN");
-    const reserved = await patch("dashboard");
-    expect(reserved.status).toBe(400);
-    expect((await errorOf(reserved)).code).toBe("SLUG_RESERVED");
-    const bad = await patch("Has Spaces");
-    expect(bad.status).toBe(400);
-    expect((await Wedding.findById(mine.weddingId))!.slug).toMatch(/^priya-weds-ravi-/);
-    const ok = await patch("priya-and-ravi");
-    expect((await ok.json()).wedding.slug).toBe("priya-and-ravi");
+    // Only website fields: nothing left to change.
+    expect(
+      (
+        await send({
+          slug: "something-else",
+          theme: "studio",
+          websitePublished: true,
+          galleryEnabled: true,
+        })
+      ).status,
+    ).toBe(400);
+    // Mixed with a real change: the real change is saved and the rest is ignored.
+    const mixed = await send({
+      brideName: "Meera",
+      slug: "something-else",
+      websitePublished: true,
+    });
+    expect(mixed.status).toBe(200);
+    const after = (await Wedding.findById(weddingId))!;
+    expect(after.brideName).toBe("Meera");
+    expect(after).toMatchObject({
+      slug: before.slug,
+      theme: before.theme,
+      websitePublished: false,
+      galleryEnabled: false,
+    });
   });
 
   it("refuses an empty change and ignores fields it does not own", async () => {
@@ -284,12 +282,11 @@ describe("GET and PATCH /api/wedding", () => {
       );
     expect((await send({})).status).toBe(400);
     expect(
-      (await send({ createdBy: "x", storageUsedBytes: 1, coverPhotoKey: "weddings/x/a.jpg" }))
-        .status,
+      (await send({ createdBy: "x", storageUsedBytes: 1, coverFileId: "a".repeat(24) })).status,
     ).toBe(400);
     const wedding = (await Wedding.findById(weddingId))!;
     expect(wedding.storageUsedBytes).toBe(0);
-    expect(wedding.coverPhotoKey).toBeUndefined();
+    expect(wedding.coverFileId).toBeUndefined();
   });
 });
 

@@ -23,7 +23,8 @@ const fileSchema = new Schema(
     uploadedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     originalName: { type: String, maxlength: MAX_FILE_NAME },
     confirmedAt: { type: Date },
-    // Set when an expense takes the file. See "attachReceipt" in service.ts.
+    // Set when an expense takes a receipt, or the website takes a cover photo. See "attachFile"
+    // in service.ts.
     attachedAt: { type: Date },
     // Set when storage refused to delete the object. The cleanup retries these.
     deleteFailedAt: { type: Date },

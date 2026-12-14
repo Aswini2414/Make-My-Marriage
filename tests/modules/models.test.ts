@@ -38,7 +38,7 @@ describe("weddings", () => {
     const user = await createUser();
     const wedding = await Wedding.create(weddingFields(user._id));
     expect(wedding).toMatchObject({
-      theme: "classic",
+      theme: "kalyanam",
       websitePublished: false,
       galleryEnabled: false,
       customEventTypes: [],

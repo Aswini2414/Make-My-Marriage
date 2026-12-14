@@ -141,7 +141,7 @@ MongoDB stores everything except files. Every collection except `users`, `passwo
 | Collection | Key fields | Notes |
 | --- | --- | --- |
 | `users` | name, email, passwordHash | Email is unique and stored lowercase |
-| `weddings` | brideName, groomName, weddingDate, coverPhotoKey, slug, theme, websitePublished, galleryEnabled, customEventTypes, createdBy | `slug` is unique, for example `priya-weds-ravi` |
+| `weddings` | brideName, groomName, weddingDate, coverFileId, slug, theme, websitePublished, galleryEnabled, customEventTypes, createdBy | `slug` is unique, for example `priya-weds-ravi` |
 | `memberships` | weddingId, userId, role (admin or manager), status (active or removed), invitedBy | Links a user to their one wedding |
 | `memberInvites` | weddingId, email, role, tokenHash, expiresAt, acceptedAt | Pending invites to join as Admin or Manager |
 | `events` | weddingId, name, type, date, time, venueName, address, mapLink, dressCode, notes, youtubeLink | `date` and `time` are kept separate, matching the form |
@@ -247,6 +247,8 @@ Each of these modules has the usual list, create, read, update and delete routes
 | POST | `/api/public/invite/:token/rsvp` | Token | Save RSVP answers per event |
 | POST | `/api/public/upload/:token/urls` | Token | Signed upload URLs for up to 50 photos |
 | POST | `/api/public/upload/:token/complete` | Token | Save photo records after the upload |
+| GET | `/api/public/w/:slug` | Public | Website content: names, date, theme, events with venue, dress code, map and live-stream embed |
+| GET | `/api/public/w/:slug/cover` | Public | The cover photo, streamed from private storage |
 | GET | `/api/public/w/:slug/photos` | Public | Gallery photos with signed view links, if the gallery is on |
 
 ## Authentication and access control
@@ -406,7 +408,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 - **Input** is validated by Zod on every route. Mongoose is set to `strictQuery` so unexpected fields are ignored.
 - **Uploads** are limited to image types for photos and receipts, with size checks before signed URLs are issued.
 - **Security headers** set in `next.config`: Content-Security-Policy, X-Frame-Options and Referrer-Policy.
-- **The wedding website** sends `noindex` so search engines don't list it.
+- **The wedding website** sends `noindex` so search engines don't list it, and `robots.txt` also disallows `/w/`, `/i/` and `/u/`. The public routes return a fixed list of fields (no ids, no member, guest, money or vendor data). An unpublished address and an unknown one answer identically. The cover photo is streamed through `GET /api/public/w/:slug/cover`, not redirected, so no storage address, key or signed link is ever sent to a visitor; it is cached for 60 seconds, so an unpublish reaches everyone within a minute.
 - **Secrets** live only in environment variables. Errors returned to the browser never include stack traces.
 - **Deleting a wedding** removes all its documents and every stored object under `<prefix>/weddings/<weddingId>/`.
 

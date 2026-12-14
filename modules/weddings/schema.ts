@@ -3,7 +3,14 @@ import { todayIST, weddingDateBounds } from "@/lib/dates";
 import { hasNoControlChars, NO_CONTROL_CHARS } from "@/modules/auth/schema";
 
 // Kept here, not in model.ts, because the browser imports this file.
-export const THEMES = ["classic", "floral", "modern", "royal"] as const;
+export const THEMES = ["kalyanam", "jasmine", "studio", "blush"] as const;
+export type Theme = (typeof THEMES)[number];
+export const DEFAULT_THEME: Theme = "kalyanam";
+
+/** A stored theme, or the default when it is an older name that no longer exists. */
+export function toTheme(value: string | undefined | null): Theme {
+  return (THEMES as readonly string[]).includes(value ?? "") ? (value as Theme) : DEFAULT_THEME;
+}
 
 // Zod schemas for the wedding routes, shared by the onboarding form and the API.
 // Field rules mirror docs/database-design.md.
@@ -58,15 +65,11 @@ export const updateWeddingSchema = z
     brideName,
     groomName,
     weddingDate,
-    slug,
-    theme: z.enum(THEMES),
-    websitePublished: z.boolean(),
-    galleryEnabled: z.boolean(),
     rsvpCutoffDate: calendarDate("Choose a valid date.").nullable(),
   })
   .partial()
-  // coverPhotoKey joins this schema with the files module, which can check the key was
-  // issued for this wedding.
+  // The address, theme, publishing, gallery toggle and cover photo have their own routes
+  // (modules/website), each with its own role check.
   .refine((v) => Object.keys(v).length > 0, "Send at least one field to change.");
 
 export const deleteWeddingSchema = z.object({

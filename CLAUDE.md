@@ -26,7 +26,7 @@ Read @AGENTS.md: this is Next.js 16. Check `node_modules/next/dist/docs/` before
 ## Structure
 
 - `app/` holds routes only. Pages: `(marketing)` (the landing page at `/`), `(auth)`, `(dashboard)`, `w/[slug]`, `i/[token]`, `u/[token]`. API: `app/api/<module>/`.
-- `/` is the landing page for visitors. `proxy.ts` sends anyone with a valid session to `/dashboard`. Its link preview is `app/(marketing)/opengraph-image.tsx`, which reads font subsets from `assets/og-fonts/`. `app/robots.ts` lets search engines list only `/`.
+- `/` is the landing page for visitors. `proxy.ts` sends anyone with a valid session to `/dashboard`. Its link preview is `app/(marketing)/opengraph-image.tsx`, which reads font subsets from `assets/og-fonts/`. `app/robots.ts` disallows `/api/`, `/w/`, `/i/` and `/u/`; those pages and `/api/public/` also send `X-Robots-Tag: noindex, nofollow` (`lib/robots.ts`).
 - `modules/<module>/` holds `model.ts` (Mongoose), `schema.ts` (Zod) and `service.ts` (logic). Register each model in `lib/models.ts`.
 - Route handlers stay thin: `handler()` from `lib/api.ts` → `requireUser` / `requireMember` → Zod parse → service.
 - Files that hold secrets or touch the DB start with `import "server-only"`. `lib/session.ts` must stay importable by `proxy.ts`, so it has no DB or server-only imports.
