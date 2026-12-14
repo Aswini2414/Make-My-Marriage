@@ -412,8 +412,16 @@ describe("PUT /api/wedding/website/live-links/:eventId", () => {
     ]) {
       const res = await putLive(a.userId, String(ev._id), url);
       expect(res.status, String(url)).toBe(400);
-      expect((await errorOf(res)).fields?.url, String(url)).toBeTruthy();
+      const message = (await errorOf(res)).fields?.url;
+      expect(message, String(url)).toBeTruthy();
+      expect(message, String(url)).not.toBe("Invalid input");
     }
+    const playlist = await putLive(
+      a.userId,
+      String(ev._id),
+      "https://www.youtube.com/playlist?list=PLabcdefghijk",
+    );
+    expect((await errorOf(playlist)).fields?.url).toMatch(/Playlist/);
     expect((await Event.findById(ev._id).lean())!.youtubeLink).toBeUndefined();
   });
 

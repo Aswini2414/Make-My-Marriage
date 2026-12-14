@@ -22,10 +22,18 @@ export const coverSchema = z.object({ fileId });
 
 // An empty string clears the link, like null.
 export const liveLinkSchema = z.object({
-  url: z.preprocess(
-    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
-    z.union([youtubeLinkField, z.null()]),
-  ),
+  // Not a union: that would hide the link's own message behind "Invalid input".
+  url: z
+    .unknown()
+    .transform((v) => (typeof v === "string" && v.trim() === "" ? null : v))
+    .pipe(z.custom<unknown>(() => true))
+    .transform((v, ctx) => {
+      if (v === null) return null;
+      const parsed = youtubeLinkField.safeParse(v);
+      if (parsed.success) return parsed.data;
+      ctx.addIssue({ code: "custom", message: parsed.error.issues[0]!.message });
+      return z.NEVER;
+    }),
 });
 
 export const eventIdParam = z.string().regex(/^[0-9a-f]{24}$/i);
