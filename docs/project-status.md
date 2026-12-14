@@ -14,13 +14,13 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 2. Events, tasks and dashboard | ✅ Done (2A–2D) |
 | 3. Guests | ✅ Done (3A backend, 3B Guests page and import) |
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
-| 5. Money: expenses and gifts | 🟡 Built (5A–5D); done once checked in the browser with a real photo |
-| 6. Vendors | 🟡 Built (6A backend, 6B My vendors, 6C Find vendors); done once 6C is checked in the browser by you |
+| 5. Money: expenses and gifts | ✅ Done (5A–5D) |
+| 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
 | 7. Wedding website and live stream | ⬜ Not started |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** check Phase 5 in the browser with real photos (the bucket has only been tried through `/dev/storage-test` and fakes for receipts), then check Phase 6 step 6C (`/vendors/find`) in the browser, which finishes Phase 6; then Phase 7. Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** Phase 7 (wedding website and live stream). Open decisions: the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; cover-photo upload and PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
 
