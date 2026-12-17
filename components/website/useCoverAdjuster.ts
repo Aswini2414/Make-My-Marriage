@@ -35,6 +35,9 @@ export function useCoverAdjuster(initial: CoverFraming) {
   const [message, setMessage] = useState("");
   const last = useRef<{ moved: boolean; zoomed: boolean }>({ moved: false, zoomed: false });
   const [touched, setTouched] = useState(0);
+  // The same words twice in a row would not be read again, so every other one ends in an
+  // invisible character.
+  const said = useRef(0);
 
   // Said once the user pauses, never for every pixel of a drag.
   useEffect(() => {
@@ -42,11 +45,11 @@ export function useCoverAdjuster(initial: CoverFraming) {
     const timer = setTimeout(() => {
       const { moved, zoomed } = last.current;
       last.current = { moved: false, zoomed: false };
-      setMessage(
-        [moved && "Focus moved.", zoomed && `Zoom ${framing.zoom.toFixed(1)}x.`]
-          .filter(Boolean)
-          .join(" "),
-      );
+      said.current += 1;
+      const words = [moved && "Focus moved.", zoomed && `Zoom ${framing.zoom.toFixed(1)}x.`]
+        .filter(Boolean)
+        .join(" ");
+      setMessage(words && said.current % 2 ? `${words}\u200b` : words);
     }, ANNOUNCE_AFTER_MS);
     return () => clearTimeout(timer);
   }, [touched, framing.zoom]);

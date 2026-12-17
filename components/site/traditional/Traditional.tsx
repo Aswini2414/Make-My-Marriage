@@ -53,7 +53,7 @@ function Hero({ site, couple, garland }: Props) {
   }
   return (
     // The text on the photo is light in every theme, over a deep wash of the theme's text colour.
-    <header className="relative flex aspect-(--cover-phone) flex-col justify-end overflow-hidden bg-(--site-text) text-(--site-page) lg:aspect-(--cover-desktop) lg:max-h-[max(92svh,640px)]">
+    <header className="relative flex aspect-(--cover-phone) flex-col justify-end overflow-hidden bg-(--site-text) text-(--site-page) sm:aspect-(--cover-desktop) sm:min-h-[min(560px,92svh)] lg:max-h-[max(92svh,640px)]">
       <CoverPhoto src={coverUrl} couple={couple} framing={framingFromFields(site.wedding)} />
       <div className="absolute inset-0 bg-linear-to-t from-(--site-text)/90 via-(--site-text)/70 via-45% to-(--site-text)/20" />
       <div className="absolute inset-x-0 top-0">

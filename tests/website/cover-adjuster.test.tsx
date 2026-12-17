@@ -304,3 +304,18 @@ describe("what screen readers hear", () => {
     await waitFor(() => expect(live).toHaveTextContent("Zoom 1.1x."), { timeout: 3000 });
   });
 });
+
+describe("repeated announcements", () => {
+  it("changes the spoken text each time, so an identical message is read again", async () => {
+    const user = userEvent.setup();
+    open();
+    const live = screen.getByRole("status", { hidden: true });
+    frames().desktop.focus();
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(live.textContent).toMatch(/^Focus moved\./), { timeout: 3000 });
+    const first = live.textContent;
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(live.textContent).not.toBe(first), { timeout: 3000 });
+    expect(live.textContent!.replace("\u200b", "")).toBe("Focus moved.");
+  });
+});

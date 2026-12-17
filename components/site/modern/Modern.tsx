@@ -48,7 +48,7 @@ function Hero({ site, couple }: Props) {
         {/* Holds the names in the middle of the column on desktop. */}
         <span aria-hidden="true" className="hidden lg:block" />
       </div>
-      <div className="relative aspect-(--cover-phone) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto">
+      <div className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto">
         {coverUrl ? (
           <CoverPhoto src={coverUrl} couple={couple} framing={framingFromFields(site.wedding)} />
         ) : (
