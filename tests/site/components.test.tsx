@@ -44,6 +44,9 @@ const site = (
     theme: "kalyanam",
     galleryEnabled: false,
     coverUrl: null,
+    coverFocusX: 50,
+    coverFocusY: 35,
+    coverZoom: 1,
     ...wedding,
   },
   events,
@@ -78,6 +81,39 @@ describe.each(THEMES)("the %s theme", (theme) => {
     expect(img).toHaveAttribute("width");
     expect(img).toHaveAttribute("height");
     expect(img).toHaveAttribute("fetchpriority", "high");
+  });
+
+  it("frames the cover as the couple chose, through the shared CoverImage", () => {
+    const framed = site({
+      coverUrl: "/api/public/w/x/cover?v=1",
+      coverFocusX: 30,
+      coverFocusY: 70,
+      coverZoom: 2,
+    });
+    const { container } = render(<WeddingSite site={framed} theme={theme} />);
+    const img = screen.getByRole("img", { name: "Radha & Krishna" });
+    expect(img).toHaveClass("object-cover");
+    expect(img.style.objectPosition).toBe("30% 70%");
+    expect(img.style.transformOrigin).toBe("30% 70%");
+    expect(img.style.transform).toBe("scale(2)");
+    // The wrapper clips the enlarged photo, and the page reserves the hero's shape by CSS.
+    expect(img.parentElement).toHaveAttribute("data-cover-frame");
+    expect(img.parentElement).toHaveClass("overflow-hidden");
+    const root = container.firstElementChild as HTMLElement;
+    const family = ["studio", "blush"].includes(theme) ? "modern" : "traditional";
+    expect(root.style.getPropertyValue("--cover-phone")).toBe(
+      family === "modern" ? "1 / 1" : "9 / 19",
+    );
+    expect(root.style.getPropertyValue("--cover-desktop")).toBe(
+      family === "modern" ? "7 / 6" : "16 / 9",
+    );
+  });
+
+  it("uses the defaults for a site that was never framed", () => {
+    render(<WeddingSite site={site({ coverUrl: "/api/public/w/x/cover?v=1" })} theme={theme} />);
+    const img = screen.getByRole("img", { name: "Radha & Krishna" });
+    expect(img.style.objectPosition).toBe("50% 35%");
+    expect(img.style.transform).toBe("");
   });
 
   it("draws a scene instead when there is no cover photo", () => {

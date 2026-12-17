@@ -9,6 +9,7 @@ import { Event } from "@/modules/events/model";
 import { FileRecord } from "@/modules/files/model";
 import { Wedding } from "@/modules/weddings/model";
 import { slug as slugRule, toTheme } from "@/modules/weddings/schema";
+import { framingFields, storedFraming } from "./cover";
 import { isLiveNow } from "./live";
 import { embedUrlFor } from "./youtube";
 
@@ -38,6 +39,10 @@ export type PublicWebsite = {
     theme: string;
     galleryEnabled: boolean;
     coverUrl: string | null;
+    /** How the cover is framed (always numbers; the defaults when never set). */
+    coverFocusX: number;
+    coverFocusY: number;
+    coverZoom: number;
   };
   events: PublicEvent[];
 };
@@ -76,7 +81,8 @@ async function coverRecord(wedding: { _id: Types.ObjectId; coverFileId?: Types.O
 const httpsOnly = (link: string | null | undefined) =>
   link && /^https:\/\//i.test(link) ? link : undefined;
 
-const SITE_FIELDS = "slug brideName groomName weddingDate theme galleryEnabled coverFileId";
+const SITE_FIELDS =
+  "slug brideName groomName weddingDate theme galleryEnabled coverFileId coverFocusX coverFocusY coverZoom";
 
 type SiteWedding = NonNullable<Awaited<ReturnType<typeof publishedWedding>>>;
 
@@ -98,6 +104,7 @@ async function buildSite(
       theme: toTheme(wedding.theme),
       galleryEnabled: wedding.galleryEnabled,
       coverUrl,
+      ...framingFields(storedFraming(wedding)),
     },
     events: events.map((e) => {
       const embed = embedUrlFor(e.youtubeLink);

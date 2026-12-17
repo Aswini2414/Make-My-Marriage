@@ -152,6 +152,7 @@ Vendors are found in two ways at no cost. No Google Cloud account or API is used
 
 - Each wedding gets a website at an address built from the bride's and groom's names, such as `make-my-marriage.vercel.app/w/priya-weds-ravi`. Admins can adjust the address; a changed address takes effect at once and the old one does not redirect.
 - Shows the bride's and groom's names, the cover photo and the wedding date.
+- The cover photo is kept whole. Admins and Managers adjust how it is framed after choosing it (or later, from **Adjust**): drag to choose what stays visible, zoom from 1x to 3x, and see the result on a computer-shaped and a phone-shaped preview before saving. Guests see the photo framed exactly as in the previews. Cancelling keeps the photo with its default framing.
 - Lists every event with its name, date, time, venue, dress code and map.
 - If a YouTube Live link is set for an event, the live stream shows under that event.
 - If gallery sharing is enabled, the photo gallery shows.

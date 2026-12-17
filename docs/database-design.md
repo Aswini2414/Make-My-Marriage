@@ -142,6 +142,9 @@ One document per workspace. It holds the wedding details and the website setting
 | `groomName` | String | Yes | 1 to 60 characters |
 | `weddingDate` | String | Yes | `YYYY-MM-DD`. Drives the dashboard countdown |
 | `coverFileId` | ObjectId | No | Refers to `files` (purpose `cover`, `ready`, this wedding's). The cover photo of the website. Setting a new one, or removing it, deletes the old file. The object key is never returned by any API |
+| `coverFocusX` | Number | No | 0 to 100, the point of the cover photo, across, that stays in place in the hero. Missing is read as 50. Reset to 50 when a new cover is set, removed when the cover is removed. The photo itself is never cropped |
+| `coverFocusY` | Number | No | 0 to 100, the same, down. Missing is read as 35 (faces usually sit in the upper half). Same reset and removal |
+| `coverZoom` | Number | No | 1 to 3, how far the photo is enlarged around the focus point. Missing is read as 1. Same reset and removal |
 | `slug` | String | Yes | Unique. Lowercase letters, digits and single hyphens (never at the start or end), 3 to 60 characters. Suggested from the names, such as `priya-weds-ravi`, and editable by Admins only. A change takes effect at once and the old address is not kept or redirected, so it is free for anyone |
 | `theme` | String | Yes | `kalyanam`, `jasmine`, `studio` or `blush`. Default `kalyanam`. A stored value outside this list (an older name) is read as `kalyanam` |
 | `websitePublished` | Boolean | Yes | Default `false`. When false, the website address shows "not available", exactly as for an address nobody uses. Only Admins change it |

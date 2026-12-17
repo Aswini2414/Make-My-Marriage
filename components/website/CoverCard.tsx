@@ -2,14 +2,17 @@
 
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/Button";
+import { CoverImage } from "@/components/site/CoverImage";
 import { ImageOutlineIcon } from "@/components/icons";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { useToast } from "@/components/ui/Toast";
 import { deleteJson, putJson } from "@/lib/api-client";
 import { COVER_COMPRESSION } from "@/lib/image-compress";
 import { useReceiptUpload } from "@/components/money/receipt/useReceiptUpload";
+import { framingFromFields } from "@/modules/website/cover";
 import { lookFor } from "@/modules/website/themes";
 import { Card } from "./Card";
+import { CoverAdjuster } from "./CoverAdjuster";
 import { headingStyle, initials } from "./LookCard";
 import type { Couple, Website } from "./types";
 
@@ -38,6 +41,8 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
   const [removeError, setRemoveError] = useState<string>();
   const [confirming, setConfirming] = useState(false);
   const [broken, setBroken] = useState<string>();
+  // Open right after a new photo was set ("fresh"), or from the Adjust button.
+  const [adjusting, setAdjusting] = useState<"fresh" | "adjust">();
   const claimed = useRef<string>(undefined);
 
   // The upload is on its way to storage; once it has arrived, make it the cover.
@@ -53,6 +58,7 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
       cancel();
       onSaved(res.data.website);
       toast("Cover photo saved");
+      setAdjusting("fresh");
     });
   }, [upload, reject, keep, cancel, onSaved, toast]);
 
@@ -141,14 +147,13 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
             </div>
           </div>
         ) : showImage ? (
-          // A short-lived signed link: nothing for the image optimiser, and never stored.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          // A short-lived signed link, never stored. Framed as it is saved, like the site.
+          <CoverImage
             src={coverUrl}
             alt="Your cover photo"
-            referrerPolicy="no-referrer"
+            framing={framingFromFields(website)}
             onError={() => setBroken(coverUrl)}
-            className="size-full object-cover"
+            priority={false}
           />
         ) : (
           <div
@@ -182,6 +187,16 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
         >
           {hasCover ? "Replace photo" : "Add photo"}
         </Button>
+        {showImage && (
+          <Button
+            variant="secondary"
+            className="h-11 px-6"
+            disabled={working}
+            onClick={() => setAdjusting("adjust")}
+          >
+            Adjust
+          </Button>
+        )}
         {hasCover && (
           <button
             type="button"
@@ -194,10 +209,20 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
         )}
       </div>
       <p className="mt-3 text-xs leading-relaxed text-ink-secondary">
-        A landscape photo works best, ideally the two of you outdoors in natural light. We shrink
-        big photos for you.
+        Any photo works, tall or wide. Use Adjust to choose what stays in view. We shrink big photos
+        for you.
       </p>
 
+      {adjusting && hasCover && (
+        <CoverAdjuster
+          website={website}
+          coverUrl={coverUrl}
+          couple={`${couple.brideName} & ${couple.groomName}`}
+          fresh={adjusting === "fresh"}
+          onClose={() => setAdjusting(undefined)}
+          onSaved={onSaved}
+        />
+      )}
       {confirming && (
         <ConfirmModal
           title="Remove your cover photo?"

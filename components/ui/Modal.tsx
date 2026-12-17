@@ -9,11 +9,13 @@ type Props = {
   onClose: () => void;
   /** On phones, slide up from the bottom as a sheet instead of sitting in the middle. */
   sheet?: boolean;
+  /** A wide dialog (full screen on phones) for content that needs room. */
+  large?: boolean;
   children: ReactNode;
 };
 
 /** A centred dialog over a dimmed page. Mount it only while it is open. */
-export function Modal({ label, onClose, sheet, children }: Props) {
+export function Modal({ label, onClose, sheet, large, children }: Props) {
   const panel = useRef<HTMLDivElement>(null);
   useFocusTrap(panel, onClose);
 
@@ -29,10 +31,14 @@ export function Modal({ label, onClose, sheet, children }: Props) {
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className={`relative max-h-full w-full overflow-y-auto border border-border bg-surface p-6 shadow-md sm:max-w-[500px] sm:rounded-card sm:p-7 ${
-          sheet
-            ? "rounded-t-card pb-[max(1.5rem,env(safe-area-inset-bottom))]"
-            : "max-w-[500px] rounded-card"
+        className={`relative w-full overflow-y-auto border border-border bg-surface p-6 shadow-md sm:rounded-card sm:p-7 ${
+          large
+            ? "h-full sm:h-auto sm:max-h-full sm:max-w-3xl"
+            : `max-h-full sm:max-w-[500px] ${
+                sheet
+                  ? "rounded-t-card pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+                  : "max-w-[500px] rounded-card"
+              }`
         }`}
       >
         {children}

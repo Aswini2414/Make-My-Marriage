@@ -164,7 +164,17 @@ describe("the preview endpoint", () => {
       const body = await res.json();
       expect(Object.keys(body).sort()).toEqual(["events", "wedding"]);
       expect(Object.keys(body.wedding).sort()).toEqual(
-        ["brideName", "coverUrl", "galleryEnabled", "groomName", "theme", "weddingDate"].sort(),
+        [
+          "brideName",
+          "coverFocusX",
+          "coverFocusY",
+          "coverUrl",
+          "coverZoom",
+          "galleryEnabled",
+          "groomName",
+          "theme",
+          "weddingDate",
+        ].sort(),
       );
       expect(Object.keys(body.events[0]).sort()).toEqual(
         ["date", "isLiveNow", "name", "time", "type", "venueName"].sort(),
@@ -199,6 +209,9 @@ describe("link preview and search engines", () => {
         theme: "studio",
         galleryEnabled: false,
         coverUrl: "/api/public/w/p/cover?v=abc",
+        coverFocusX: 50,
+        coverFocusY: 35,
+        coverZoom: 1,
       },
       events: [],
     };

@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 17, 2026 (Phase 7 fix: Blush theme) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
+**Last updated:** Dec 17, 2026 (Phase 7, step 7E: adjust the cover photo) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -16,13 +16,22 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | ✅ Done (5A–5D) |
 | 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
-| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C); done once checked in the browser |
+| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C, 7E); done once checked in the browser |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
 **Next up:** check `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 7, step 7E: adjust the cover photo
+
+- The cover is stored whole; three numbers say how it is shown: `coverFocusX`, `coverFocusY` (0 to 100, default 50 and 35) and `coverZoom` (1 to 3, default 1). A new photo resets them, removing the photo clears them, older sites read the defaults (no migration). `PATCH /api/wedding/website/cover` saves them (needs the current `fileId`, so settings for a replaced photo are never applied to the new one); the public and preview payloads include them.
+- One function, `coverImageStyle()` in `modules/website/cover.ts`, turns them into `object-position` plus a scale around the same point, so the photo always fills its frame. One component, `components/site/CoverImage.tsx`, draws every cover: the site's hero, both previews in the adjuster, the Cover card and the phone mock.
+- **Adjuster** (`components/website/CoverAdjuster.tsx`): opens after choosing a photo and from **Adjust**. Two previews ("On computers", "On phones") in the frame shapes of the saved theme's family; drag (mouse, touch), pinch, arrow keys (1%, Shift 5%), zoom slider with plus and minus, Reset, Cancel, Save. Nothing is saved before Save; cancelling after an upload keeps the photo with the default position. Spoken updates ("Focus moved.", "Zoom 1.5x.") come once, after a pause.
+- Frame shapes are constants in `modules/website/cover.ts`, per theme family: Traditional 16:9 / 9:19, Modern 7:6 / 1:1. The heroes use them (phones exactly; on computers the 92%-of-window height cap can make the hero slightly shorter).
+- Compression is unchanged (2000 px, JPEG 0.85, EXIF applied); a test proves it never crops or changes the shape. The Open Graph image is still the unframed cover route.
+- Checked in a production build in a real browser (throwaway database, photo requests answered by the test, no real storage): a tall and a wide photo, drag, zoom, keyboard, Save, Cancel, then the site at 1440 and 360 px in Kalyanam and Studio. Not checked with real storage: the upload itself (covered by the earlier 7B checks and unit tests).
 
 ### Phase 7 fix: Blush theme
 
@@ -525,6 +534,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 
 | Date | Decision |
 | --- | --- |
+| Dec 17, 2026 | **Cover photo framing (7E).** (1) The photo is never cropped; only a focus point and zoom are stored. (2) Previews use each theme family's own frame shapes (Traditional 16:9 and 9:19, Modern 7:6 and 1:1), shared with the heroes, because the four themes' heroes are not one shape. (3) Arrow keys move the view (the focus point), so the photo shifts the other way. (4) `PATCH cover` must name the current `fileId`. |
 | Dec 17, 2026 | **Blush theme fix.** Blush's palette changes (deep sage text, peach panel and rules, italic headings); an unknown theme key is an error outside production; the Website page explains a disabled Save button. |
 | Dec 15, 2026 | **Public wedding website (7C).** (1) The hero and link preview show the date only: no city is stored. (2) Jasmine headings are Cormorant Garamond; Studio and Blush are Newsreader, without capitals (replaces the 7B choices). (3) Each theme has darker `accentText` and `muted` colours so text passes AA; the design's gold and sage stay for rules and ornaments. (4) The "Live now" badge (PRD) is shown. (5) The only client component is the live-stream play button. (6) Gallery on shows a heading and "Photos are coming soon." (7) Adding the website link to invitation emails is left as a separate change. |
 | Dec 15, 2026 | **Website settings page (7B).** The page loads its data in the browser (skeleton and retry) instead of on the server, so its error and loading states are real. Theme palettes and heading fonts live in `modules/website/themes.ts`. The gallery switch is one constant, `GALLERY_SHARING_AVAILABLE`, to flip in Phase 8. Leaving a page with unsaved edits is caught for link clicks and tab close only. A theme picked but not saved survives other cards saving. A failed or rate-limited address check is not remembered: "Check again" asks once more. `npm run db:migrate-themes` sets weddings that still hold an old theme name (classic, floral, modern, royal) to `kalyanam`; it is optional, since reads already show `kalyanam`. A changed address stays free at once (see the 7A decisions): no hold on the old one. |

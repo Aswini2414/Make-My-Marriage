@@ -1,4 +1,5 @@
 import { DEFAULT_THEME, THEMES, type Theme, toTheme } from "@/modules/weddings/schema";
+import type { SiteFamily } from "./cover";
 
 // The look of each wedding website theme: one place for the palettes and heading fonts, used by
 // the theme tiles and the preview on the Website page, and by the public pages in 7C. No
@@ -34,7 +35,7 @@ export type ThemeLook = {
   mood: "Traditional" | "Modern";
   palette: ThemePalette;
   /** Which page layout draws the theme. The public page reads this, never a theme name. */
-  family: "traditional" | "modern";
+  family: SiteFamily;
   /** Which heading font the theme loads. */
   font: HeadingFont;
   /** The traditional layout's garland (traditional themes only; marigold when left out). */

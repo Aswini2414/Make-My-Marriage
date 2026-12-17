@@ -19,6 +19,10 @@ export type Website = {
   published: boolean;
   galleryEnabled: boolean;
   coverFileId: string | null;
+  /** How the cover photo is framed (modules/website/cover.ts). */
+  coverFocusX: number;
+  coverFocusY: number;
+  coverZoom: number;
   liveLinks: LiveLink[];
 };
 

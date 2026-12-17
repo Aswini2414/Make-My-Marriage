@@ -1240,7 +1240,7 @@ Returns `{ "items": [ { "fileName": "reception/0001-kiran.jpg", "url": "https://
 
 ## Wedding website
 
-The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`, `theme`, `websitePublished`, `galleryEnabled`, `coverFileId`) and on each event (`youtubeLink`), so there is no second record to keep in step. What guests see is under "Guest-facing endpoints".
+The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`, `theme`, `websitePublished`, `galleryEnabled`, `coverFileId`, `coverFocusX`, `coverFocusY`, `coverZoom`) and on each event (`youtubeLink`), so there is no second record to keep in step. What guests see is under "Guest-facing endpoints".
 
 | Method | Path | Access | Does |
 | --- | --- | --- | --- |
@@ -1249,7 +1249,8 @@ The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`
 | PUT | `/api/wedding/website/slug` | **Admin** | Change the website address |
 | POST | `/api/wedding/website/publish` | **Admin** | Make the website visible to anyone with the link |
 | POST | `/api/wedding/website/unpublish` | **Admin** | Hide it again |
-| PUT | `/api/wedding/website/cover` | Member | Use an uploaded file as the cover photo |
+| PUT | `/api/wedding/website/cover` | Member | Use an uploaded file as the cover photo (resets how it is framed) |
+| PATCH | `/api/wedding/website/cover` | Member | Change how the cover photo is framed: focus point and zoom |
 | DELETE | `/api/wedding/website/cover` | Member | Remove the cover photo |
 | PUT | `/api/wedding/website/live-links/:eventId` | Member | Set or clear one event's YouTube link |
 | GET | `/api/wedding/website/preview` | Member | The member's own site as a visitor would see it, published or not |
@@ -1264,6 +1265,7 @@ The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`
     "theme": "kalyanam", "themes": ["kalyanam", "jasmine", "studio", "blush"],
     "published": false, "galleryEnabled": false,
     "coverFileId": "…" | null,
+    "coverFocusX": 50, "coverFocusY": 35, "coverZoom": 1,
     "liveLinks": [
       { "eventId": "…", "name": "Muhurtham", "date": "2027-02-14", "time": "07:30",
         "youtubeLink": "https://www.youtube.com/watch?v=…" | null,
@@ -1271,7 +1273,7 @@ The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`
     ] } }
 ```
 
-To show the cover photo in the dashboard, ask `GET /api/files/:coverFileId/download-url`.
+To show the cover photo in the dashboard, ask `GET /api/files/:coverFileId/download-url`. `coverFocusX` and `coverFocusY` (0 to 100, default 50 and 35) say which point of the photo stays at the same place in the hero, and `coverZoom` (1 to 3, default 1) how far it is enlarged around that point. They are always numbers; without a cover they are the defaults and mean nothing.
 
 ### PATCH /api/wedding/website
 
@@ -1295,13 +1297,21 @@ No body. Return `{ "website": { … } }`. Unpublishing takes effect on the publi
 `{ "fileId": "…" }`, a file from the uploads flow: `POST /api/files/upload-url` with `"purpose": "cover"`, `PUT` to the link, `POST /api/files/:id/confirm`. Returns `{ "website": { … } }`.
 
 - The file must be this wedding's, `ready`, with purpose `cover`, and not used or being deleted. Otherwise 400 `VALIDATION_FAILED` with `fields.fileId`.
-- Setting a new cover deletes the old file (object and record) and gives back its storage. If storage can't delete it, the cover still changes and the cleanup finishes the delete.
+- Setting a new cover resets the framing to the defaults (`coverFocusX` 50, `coverFocusY` 35, `coverZoom` 1). It deletes the old file (object and record) and gives back its storage. If storage can't delete it, the cover still changes and the cleanup finishes the delete.
 - A cover that nobody sets within 24 hours of upload is removed by the cleanup, like an unused receipt.
 - Browser-side shrinking is the page's job; the server only enforces the type (JPEG, PNG, WebP) and the 5 MB cap.
 
+### PATCH /api/wedding/website/cover
+
+`{ "fileId": "…", "coverFocusX": 40, "coverFocusY": 30, "coverZoom": 1.5 }`. Returns `{ "website": { … } }`. The photo is never changed or cropped; only how the site shows it.
+
+- All four fields are required. `coverFocusX` and `coverFocusY` are numbers from 0 to 100, `coverZoom` a number from 1 to 3, each rounded to 2 decimals. Anything else is a 400 `VALIDATION_FAILED` with the field named.
+- `fileId` must be the wedding's current cover. A different file, or no cover at all, is a 400 `VALIDATION_FAILED` with `fields.fileId`, so settings made for a photo that has since been replaced are never applied to the new one.
+- Admin or Manager, like the rest of the cover.
+
 ### DELETE /api/wedding/website/cover
 
-Removes the cover and deletes its file. Returns `{ "website": { … } }` (and works when there is none).
+Removes the cover, deletes its file and clears the framing (back to the defaults). Returns `{ "website": { … } }` (and works when there is none).
 
 ### PUT /api/wedding/website/live-links/:eventId
 
@@ -1354,7 +1364,8 @@ An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the sa
 {
   "wedding": { "brideName": "Priya", "groomName": "Ravi", "weddingDate": "2027-02-14",
                "theme": "kalyanam", "galleryEnabled": true,
-               "coverUrl": "/api/public/w/priya-weds-ravi/cover?v=3fa9c2d1" },
+               "coverUrl": "/api/public/w/priya-weds-ravi/cover?v=3fa9c2d1",
+               "coverFocusX": 50, "coverFocusY": 35, "coverZoom": 1 },
   "events": [
     { "name": "Sangeet Night", "type": "Sangeet", "date": "2027-02-12", "time": "18:30",
       "venueName": "…", "address": "…", "mapLink": "https://…", "dressCode": "…",
@@ -1363,7 +1374,7 @@ An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the sa
 }
 ```
 
-- This is **everything** a visitor gets. `coverUrl` is `null` without a cover photo. `address`, `dressCode`, `mapLink` and `youtubeEmbedUrl` are left out when not set. There is no wedding id, event id, file id or object key, no notes, and nothing about guests, RSVPs, headcounts, emails, phone numbers, invitations, tasks, vendors, money or members. The website has no city and no end time to show: neither is stored.
+- This is **everything** a visitor gets. `coverUrl` is `null` without a cover photo. `coverFocusX`, `coverFocusY` and `coverZoom` are always numbers (the defaults when never set) and are not private. The site draws the photo with `object-fit: cover`, `object-position` at the focus point and a scale of `coverZoom` around that same point, so the photo always fills the frame. `address`, `dressCode`, `mapLink` and `youtubeEmbedUrl` are left out when not set. There is no wedding id, event id, file id or object key, no notes, and nothing about guests, RSVPs, headcounts, emails, phone numbers, invitations, tasks, vendors, money or members. The website has no city and no end time to show: neither is stored.
 - 404 `WEDDING_NOT_FOUND` if the slug is unknown **or** the website isn't published. The two answers are identical (same status, body and headers), so nobody can tell an unpublished wedding from one that doesn't exist.
 - `isLiveNow` is true from 30 minutes before the event's time until 6 hours after (Indian time), when a link is set.
 - `mapLink` is only returned when it starts with `https://`. A saved YouTube link that isn't in the accepted form is not returned.

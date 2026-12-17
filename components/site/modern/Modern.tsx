@@ -1,3 +1,4 @@
+import { framingFromFields } from "@/modules/website/cover";
 import type { PublicWebsite } from "@/modules/website/public";
 import { formatDate } from "@/lib/dates";
 import { ArrowDownwardIcon, NorthEastIcon } from "@/components/icons";
@@ -47,9 +48,9 @@ function Hero({ site, couple }: Props) {
         {/* Holds the names in the middle of the column on desktop. */}
         <span aria-hidden="true" className="hidden lg:block" />
       </div>
-      <div className="relative min-h-[360px] lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
+      <div className="relative aspect-(--cover-phone) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto">
         {coverUrl ? (
-          <CoverPhoto src={coverUrl} couple={couple} />
+          <CoverPhoto src={coverUrl} couple={couple} framing={framingFromFields(site.wedding)} />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center bg-(--site-panel) p-8">
             <BanyanScene line className="w-full max-w-lg" />

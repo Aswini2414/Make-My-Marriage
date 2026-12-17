@@ -20,6 +20,18 @@ export const changeSlugSchema = z.object({ slug });
 
 export const coverSchema = z.object({ fileId });
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const framing = (min: number, max: number, message: string) =>
+  z.number({ error: message }).min(min, message).max(max, message).transform(round2);
+
+/** How the cover is framed: which file it is for, the focus point (0 to 100) and the zoom. */
+export const coverFramingSchema = z.object({
+  fileId,
+  coverFocusX: framing(0, 100, "Use a number from 0 to 100."),
+  coverFocusY: framing(0, 100, "Use a number from 0 to 100."),
+  coverZoom: framing(1, 3, "Use a number from 1 to 3."),
+});
+
 // An empty string clears the link, like null.
 export const liveLinkSchema = z.object({
   // Not a union: that would hide the link's own message behind "Invalid input".
@@ -38,4 +50,5 @@ export const liveLinkSchema = z.object({
 
 export const eventIdParam = z.string().regex(/^[0-9a-f]{24}$/i);
 
+export type CoverFramingInput = z.infer<typeof coverFramingSchema>;
 export type UpdateWebsiteInput = z.infer<typeof updateWebsiteSchema>;

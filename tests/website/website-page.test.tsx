@@ -486,9 +486,7 @@ describe("cover photo", () => {
     expect(screen.getByText("No cover photo yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add photo" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove photo" })).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/A landscape photo works best, ideally the two of you outdoors/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Any photo works, tall or wide/)).toBeInTheDocument();
   });
 
   it("shows the saved photo through a signed link fetched on load", async () => {

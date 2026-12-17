@@ -21,6 +21,9 @@ const site: PublicWebsite = {
     theme: "kalyanam",
     galleryEnabled: false,
     coverUrl: null,
+    coverFocusX: 50,
+    coverFocusY: 35,
+    coverZoom: 1,
   },
   events: [
     {

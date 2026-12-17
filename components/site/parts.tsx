@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { formatEventWhen } from "@/lib/dates";
 import type { PublicEvent } from "@/modules/website/public";
 import { mapsSearchUrl } from "@/modules/vendors/schema";
+import type { CoverFraming } from "@/modules/website/cover";
+import { CoverImage } from "./CoverImage";
 import { LiveStream } from "./LiveStream";
 
 /** The event's own map link, else a Google Maps search for the venue; none without a venue. */
@@ -103,20 +105,17 @@ export function ScrollCue({ className, children }: { className: string; children
   );
 }
 
-/** The cover photo. The sizes only reserve its shape: CSS fills the hero with it. */
-export function CoverPhoto({ src, couple }: { src: string; couple: string }) {
-  return (
-    // Served by our own cover route (or a signed link in preview): nothing for next/image to do.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt={couple}
-      width={1600}
-      height={1067}
-      fetchPriority="high"
-      className="absolute inset-0 size-full object-cover"
-    />
-  );
+/** The cover photo, framed as the couple chose. CSS fills the hero with it. */
+export function CoverPhoto({
+  src,
+  couple,
+  framing,
+}: {
+  src: string;
+  couple: string;
+  framing: Partial<CoverFraming>;
+}) {
+  return <CoverImage src={src} alt={couple} framing={framing} />;
 }
 
 // `anywhere`, not `break-words`: only it lets a flex item shrink below one very long word.

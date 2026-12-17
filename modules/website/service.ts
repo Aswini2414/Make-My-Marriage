@@ -8,7 +8,8 @@ import { Event } from "@/modules/events/model";
 import { Wedding } from "@/modules/weddings/model";
 import { THEMES, toTheme } from "@/modules/weddings/schema";
 import { assertSlugUsable } from "@/modules/weddings/service";
-import type { UpdateWebsiteInput } from "./schema";
+import { COVER_DEFAULTS, framingFields, storedFraming } from "./cover";
+import type { CoverFramingInput, UpdateWebsiteInput } from "./schema";
 import { embedUrlFor } from "./youtube";
 
 // The website settings of one wedding. Every function takes weddingId first and filters by it.
@@ -29,16 +30,24 @@ export type WebsiteView = {
   published: boolean;
   galleryEnabled: boolean;
   coverFileId: string | null;
+  coverFocusX: number;
+  coverFocusY: number;
+  coverZoom: number;
   liveLinks: (LiveLinkView & { name: string; date: string; time: string })[];
 };
 
 const COVER_MESSAGE = "Choose a photo you have just uploaded.";
+const COVER_FRAMING_MESSAGE = "That isn’t your current cover photo. Reload the page and try again.";
 
 export async function getWebsite(weddingId: string): Promise<WebsiteView> {
   await connectDb();
   const wid = toObjectId(weddingId);
   const [wedding, events] = await Promise.all([
-    Wedding.findById(wid).select("slug theme websitePublished galleryEnabled coverFileId").lean(),
+    Wedding.findById(wid)
+      .select(
+        "slug theme websitePublished galleryEnabled coverFileId coverFocusX coverFocusY coverZoom",
+      )
+      .lean(),
     Event.find({ weddingId: wid })
       .select("name date time youtubeLink")
       .sort({ date: 1, time: 1, _id: 1 })
@@ -55,6 +64,7 @@ export async function getWebsite(weddingId: string): Promise<WebsiteView> {
     published: wedding.websitePublished,
     galleryEnabled: wedding.galleryEnabled,
     coverFileId: wedding.coverFileId ? String(wedding.coverFileId) : null,
+    ...framingFields(storedFraming(wedding)),
     liveLinks: events.map((e) => ({
       eventId: String(e._id),
       name: e.name,
@@ -128,13 +138,47 @@ export async function setCover(weddingId: string, fileId: string): Promise<Websi
         fields: { fileId: COVER_MESSAGE },
       });
     }
-    await Wedding.updateOne({ _id: wid }, { $set: { coverFileId: fid } }, { session });
+    // A new photo starts with the default framing: the old settings were chosen for another photo.
+    await Wedding.updateOne(
+      { _id: wid },
+      {
+        $set: {
+          coverFileId: fid,
+          coverFocusX: COVER_DEFAULTS.focusX,
+          coverFocusY: COVER_DEFAULTS.focusY,
+          coverZoom: COVER_DEFAULTS.zoom,
+        },
+      },
+      { session },
+    );
     if (wedding.coverFileId) {
       replaced = wedding.coverFileId as typeof fid;
       await releaseFile(wid, replaced, session);
     }
   });
   if (replaced) await deleteReleasedFile(wid, replaced);
+  return getWebsite(weddingId);
+}
+
+/**
+ * Saves how the cover is framed. `fileId` must be the current cover, so settings made for a photo
+ * that was replaced in the meantime are never applied to the new one. The photo is not touched.
+ */
+export async function setCoverFraming(
+  weddingId: string,
+  input: CoverFramingInput,
+): Promise<WebsiteView> {
+  await connectDb();
+  const { fileId, coverFocusX, coverFocusY, coverZoom } = input;
+  const found = await Wedding.updateOne(
+    { _id: toObjectId(weddingId), coverFileId: toObjectId(fileId) },
+    { $set: { coverFocusX, coverFocusY, coverZoom } },
+  );
+  if (!found.matchedCount) {
+    throw new ApiError("VALIDATION_FAILED", COVER_FRAMING_MESSAGE, {
+      fields: { fileId: COVER_FRAMING_MESSAGE },
+    });
+  }
   return getWebsite(weddingId);
 }
 
@@ -149,7 +193,11 @@ export async function removeCover(weddingId: string): Promise<WebsiteView> {
     if (!wedding) throw new ApiError("NOT_FOUND");
     if (!wedding.coverFileId) return;
     replaced = wedding.coverFileId as ReturnType<typeof toObjectId>;
-    await Wedding.updateOne({ _id: wid }, { $unset: { coverFileId: 1 } }, { session });
+    await Wedding.updateOne(
+      { _id: wid },
+      { $unset: { coverFileId: 1, coverFocusX: 1, coverFocusY: 1, coverZoom: 1 } },
+      { session },
+    );
     await releaseFile(wid, replaced, session);
   });
   if (replaced) await deleteReleasedFile(wid, replaced);

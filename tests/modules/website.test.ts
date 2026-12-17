@@ -8,7 +8,11 @@ import { GET as publicCoverRoute } from "@/app/api/public/w/[slug]/cover/route";
 import { GET as publicSiteRoute } from "@/app/api/public/w/[slug]/route";
 import { GET as slugAvailable } from "@/app/api/wedding/slug-available/route";
 import { DELETE as deleteWeddingRoute } from "@/app/api/wedding/route";
-import { DELETE as coverDelete, PUT as coverPut } from "@/app/api/wedding/website/cover/route";
+import {
+  DELETE as coverDelete,
+  PATCH as coverPatch,
+  PUT as coverPut,
+} from "@/app/api/wedding/website/cover/route";
 import { PUT as liveLinkPut } from "@/app/api/wedding/website/live-links/[eventId]/route";
 import { POST as publishRoute } from "@/app/api/wedding/website/publish/route";
 import { GET as websiteGet, PATCH as websitePatch } from "@/app/api/wedding/website/route";
@@ -93,6 +97,15 @@ const unpublish = (userId: string) =>
   send(unpublishRoute, "/api/wedding/website/unpublish", { method: "POST", userId, body: {} });
 const putCover = (userId: string, fileId: unknown) =>
   send(coverPut, "/api/wedding/website/cover", { method: "PUT", userId, body: { fileId } });
+const patchCover = (userId: string, body: unknown) =>
+  send(coverPatch, "/api/wedding/website/cover", { method: "PATCH", userId, body });
+const framed = (fileId: string, over: Record<string, unknown> = {}) => ({
+  fileId,
+  coverFocusX: 40,
+  coverFocusY: 20,
+  coverZoom: 1.5,
+  ...over,
+});
 const delCover = (userId: string) =>
   send(coverDelete, "/api/wedding/website/cover", { method: "DELETE", userId });
 const putLive = (userId: string, eventId: string, url: unknown) =>
@@ -500,6 +513,152 @@ describe("cover photo", () => {
     expect((await delCover(a.userId)).status).toBe(200);
   });
 
+  it("starts every wedding with the default framing, also when none was ever stored", async () => {
+    const a = await member("admin");
+    expect((await site(a.userId).then((r) => r.json())).website).toMatchObject({
+      coverFocusX: 50,
+      coverFocusY: 35,
+      coverZoom: 1,
+    });
+    // An older wedding has none of the three fields stored.
+    expect((await Wedding.findById(a.weddingId).lean())!.coverZoom).toBeUndefined();
+  });
+
+  it("saves how the photo is framed, for an Admin and a Manager, without touching the photo", async () => {
+    const a = await member("admin");
+    const m = await member("manager", a.weddingId);
+    const f = await coverFile(a.userId);
+    await putCover(a.userId, f.fileId);
+    const res = await patchCover(m.userId, framed(f.fileId, { coverFocusX: 12.3456 }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).website).toMatchObject({
+      coverFileId: f.fileId,
+      coverFocusX: 12.35,
+      coverFocusY: 20,
+      coverZoom: 1.5,
+    });
+    const w = (await Wedding.findById(a.weddingId).lean())!;
+    expect([w.coverFocusX, w.coverFocusY, w.coverZoom]).toEqual([12.35, 20, 1.5]);
+    expect(store.objects.has(f.key)).toBe(true);
+    expect(String(w.coverFileId)).toBe(f.fileId);
+  });
+
+  it("checks the ranges and that all four fields are sent", async () => {
+    const a = await member("admin");
+    const f = await coverFile(a.userId);
+    await putCover(a.userId, f.fileId);
+    for (const over of [
+      { coverFocusX: -0.01 },
+      { coverFocusX: 100.01 },
+      { coverFocusY: -1 },
+      { coverFocusY: 101 },
+      { coverZoom: 0.99 },
+      { coverZoom: 3.01 },
+      { coverZoom: "2" },
+      { coverFocusX: null },
+      { coverFocusY: Number.NaN },
+    ]) {
+      const res = await patchCover(a.userId, framed(f.fileId, over));
+      expect(res.status, JSON.stringify(over)).toBe(400);
+      expect(Object.keys((await res.json()).error.fields)).toEqual([Object.keys(over)[0]]);
+    }
+    for (const missing of ["coverFocusX", "coverFocusY", "coverZoom", "fileId"]) {
+      const body: Record<string, unknown> = framed(f.fileId);
+      delete body[missing];
+      expect((await patchCover(a.userId, body)).status, missing).toBe(400);
+    }
+    // The edges themselves are fine.
+    for (const [x, y, z] of [
+      [0, 0, 1],
+      [100, 100, 3],
+    ]) {
+      const ok = framed(f.fileId, { coverFocusX: x, coverFocusY: y, coverZoom: z });
+      expect((await patchCover(a.userId, ok)).status).toBe(200);
+    }
+  });
+
+  it("refuses framing for a photo that is not the current cover, or when there is none", async () => {
+    const a = await member("admin");
+    const b = await member("admin");
+    const one = await coverFile(a.userId);
+    const two = await coverFile(a.userId);
+    const theirs = await coverFile(b.userId);
+    await putCover(b.userId, theirs.fileId);
+    // No cover yet.
+    expect((await patchCover(a.userId, framed(one.fileId))).status).toBe(400);
+    await putCover(a.userId, one.fileId);
+    await putCover(a.userId, two.fileId);
+    // The photo that was replaced, another wedding's photo, an unknown id.
+    for (const id of [one.fileId, theirs.fileId, String(new Types.ObjectId())]) {
+      const res = await patchCover(a.userId, framed(id));
+      expect(res.status, id).toBe(400);
+      expect((await res.json()).error.fields.fileId).toBeTruthy();
+    }
+    const mine = (await Wedding.findById(a.weddingId).lean())!;
+    expect(mine.coverFocusX).toBe(50);
+    expect((await Wedding.findById(b.weddingId).lean())!.coverFocusX).toBe(50);
+  });
+
+  it("needs a login and a wedding", async () => {
+    const a = await member("admin");
+    const f = await coverFile(a.userId);
+    await putCover(a.userId, f.fileId);
+    const none = await send(coverPatch, "/api/wedding/website/cover", {
+      method: "PATCH",
+      body: framed(f.fileId),
+    });
+    expect(none.status).toBe(401);
+  });
+
+  it("resets the framing when the photo is replaced and clears it when removed", async () => {
+    const a = await member("admin");
+    const one = await coverFile(a.userId);
+    const two = await coverFile(a.userId);
+    await putCover(a.userId, one.fileId);
+    await patchCover(a.userId, framed(one.fileId));
+    // The same photo again keeps the framing: nothing was replaced.
+    await putCover(a.userId, one.fileId);
+    expect((await Wedding.findById(a.weddingId).lean())!.coverZoom).toBe(1.5);
+    const replaced = await putCover(a.userId, two.fileId);
+    expect((await replaced.json()).website).toMatchObject({
+      coverFocusX: 50,
+      coverFocusY: 35,
+      coverZoom: 1,
+    });
+    await patchCover(a.userId, framed(two.fileId, { coverZoom: 2 }));
+    const gone = await delCover(a.userId);
+    expect((await gone.json()).website).toMatchObject({ coverFocusX: 50, coverZoom: 1 });
+    const w = (await Wedding.findById(a.weddingId).lean())!;
+    expect([w.coverFocusX, w.coverFocusY, w.coverZoom]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("puts the framing in the public and preview answers and nothing private with it", async () => {
+    const p = await published();
+    const f = await coverFile(p.userId);
+    await putCover(p.userId, f.fileId);
+    await patchCover(p.userId, framed(f.fileId));
+    const body = await (await pub(p.slug)).json();
+    expect(body.wedding).toMatchObject({ coverFocusX: 40, coverFocusY: 20, coverZoom: 1.5 });
+    expect(Object.keys(body.wedding).sort()).toEqual(
+      [
+        "brideName",
+        "coverFocusX",
+        "coverFocusY",
+        "coverUrl",
+        "coverZoom",
+        "galleryEnabled",
+        "groomName",
+        "theme",
+        "weddingDate",
+      ].sort(),
+    );
+    const { getPreviewWebsite } = await import("@/modules/website/public");
+    expect((await getPreviewWebsite(String(p.weddingId))).wedding).toMatchObject({
+      coverFocusX: 40,
+      coverZoom: 1.5,
+    });
+  });
+
   it("refuses another wedding's file, a receipt, a pending file and unknown ids alike", async () => {
     const a = await member("admin");
     const b = await member("admin");
@@ -581,7 +740,17 @@ describe("GET /api/public/w/:slug", () => {
     const data = await res.json();
     expect(Object.keys(data).sort()).toEqual(["events", "wedding"]);
     expect(Object.keys(data.wedding).sort()).toEqual(
-      ["brideName", "coverUrl", "galleryEnabled", "groomName", "theme", "weddingDate"].sort(),
+      [
+        "brideName",
+        "coverFocusX",
+        "coverFocusY",
+        "coverUrl",
+        "coverZoom",
+        "galleryEnabled",
+        "groomName",
+        "theme",
+        "weddingDate",
+      ].sort(),
     );
     expect(Object.keys(data.events[0]).sort()).toEqual(
       [

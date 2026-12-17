@@ -17,6 +17,10 @@ const weddingSchema = new Schema(
     weddingDate: { type: String, required: true, match: DATE_PATTERN },
     // The website's cover photo: a ready `files` record of purpose "cover". See modules/website.
     coverFileId: { type: Schema.Types.ObjectId, ref: "FileRecord" },
+    // How the cover is framed (modules/website/cover.ts). Missing means the defaults.
+    coverFocusX: { type: Number, min: 0, max: 100 },
+    coverFocusY: { type: Number, min: 0, max: 100 },
+    coverZoom: { type: Number, min: 1, max: 3 },
     slug: { type: String, required: true, minlength: 3, maxlength: 60, match: SLUG_PATTERN },
     theme: { type: String, enum: THEMES, required: true, default: DEFAULT_THEME },
     websitePublished: { type: Boolean, required: true, default: false },

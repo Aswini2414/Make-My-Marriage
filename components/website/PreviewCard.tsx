@@ -1,5 +1,7 @@
 import { formatDate, formatDayMonth } from "@/lib/dates";
 import type { Theme } from "@/modules/weddings/schema";
+import { CoverImage } from "@/components/site/CoverImage";
+import type { CoverFraming } from "@/modules/website/cover";
 import { lookFor } from "@/modules/website/themes";
 import { Card } from "./Card";
 import { headingStyle, initials } from "./LookCard";
@@ -10,11 +12,13 @@ type Props = {
   /** The theme chosen on the page, saved or not. */
   theme: Theme;
   coverUrl?: string;
+  /** How the saved cover is framed. */
+  framing?: CoverFraming;
   events: LiveLink[];
 };
 
 /** A phone-shaped miniature of the site in the chosen theme. An illustration, not a live page. */
-export function PreviewCard({ couple, theme, coverUrl, events }: Props) {
+export function PreviewCard({ couple, theme, coverUrl, framing, events }: Props) {
   const look = lookFor(theme);
   const p = look.palette;
   return (
@@ -28,13 +32,7 @@ export function PreviewCard({ couple, theme, coverUrl, events }: Props) {
         <div className="relative h-32" style={{ background: p.panel }}>
           {coverUrl ? (
             // A short-lived signed link, shown and never stored.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={coverUrl}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="size-full object-cover"
-            />
+            <CoverImage src={coverUrl} alt="" framing={framing ?? {}} priority={false} />
           ) : (
             <div className="flex size-full items-center justify-center">
               <span style={headingStyle(look, "30px")}>{initials(couple)}</span>

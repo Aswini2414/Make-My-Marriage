@@ -12,6 +12,7 @@ import { GalleryCard } from "./GalleryCard";
 import { GuestsSeeCard } from "./GuestsSeeCard";
 import { LiveLinksCard } from "./LiveLinksCard";
 import { LookCard } from "./LookCard";
+import { framingFromFields } from "@/modules/website/cover";
 import { PreviewCard } from "./PreviewCard";
 import { StatusCard } from "./StatusCard";
 import type { Couple, LiveLink, Website } from "./types";
@@ -164,6 +165,7 @@ function Page({ couple, isAdmin }: Props) {
                 couple={couple}
                 theme={theme}
                 coverUrl={coverUrl}
+                framing={framingFromFields(website)}
                 events={website.liveLinks}
               />
             </div>

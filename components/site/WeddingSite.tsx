@@ -8,6 +8,7 @@ import {
   type ThemeLook,
 } from "@/modules/website/themes";
 import type { Theme } from "@/modules/weddings/schema";
+import { coverFrameVars } from "@/modules/website/cover";
 import { cormorant, newsreader } from "./fonts";
 import { Modern } from "./modern/Modern";
 import { Traditional } from "./traditional/Traditional";
@@ -36,6 +37,7 @@ function themeStyle(look: ThemeLook): CSSProperties {
     "--site-heading": headingFont,
     "--site-marigold": FLOWER_COLOURS.marigold,
     "--site-jasmine": FLOWER_COLOURS.jasmine,
+    ...coverFrameVars(look.family),
     fontStyle: headingStyle,
   } as CSSProperties;
 }

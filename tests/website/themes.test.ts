@@ -99,6 +99,34 @@ describe("cover compression", () => {
     expect(calls.map((c) => c.quality)).toEqual([0.85, 0.75, 0.65]);
   });
 
+  it("never crops or changes the shape: portrait, landscape and square keep their ratio", async () => {
+    for (const [w, h] of [
+      [3024, 4032],
+      [4032, 3024],
+      [6000, 1500],
+      [1500, 6000],
+      [3000, 3000],
+      [1200, 800],
+    ] as const) {
+      const calls: { width: number; height: number; quality: number }[] = [];
+      const t: ImageTools = {
+        decode: async () => ({ width: w, height: h }),
+        encode: async (_i, width, height, quality) => {
+          calls.push({ width, height, quality });
+          return new Blob([new Uint8Array(100)]);
+        },
+      };
+      await compressImage(new Blob(["x"]), t, COVER_COMPRESSION);
+      const { width, height, quality } = calls[0]!;
+      expect(Math.max(width, height)).toBe(Math.min(2000, Math.max(w, h)));
+      // Rounding to whole pixels only: the shape is the photo's own, never a crop.
+      expect(Math.abs(width / height - w / h) / (w / h)).toBeLessThan(
+        1.5 / Math.min(width, height),
+      );
+      expect(quality).toBe(0.85);
+    }
+  });
+
   it("leaves receipts at 1600 px", async () => {
     const { t, calls } = tools([100_000]);
     await compressImage(new Blob(["x"]), t, RECEIPT_COMPRESSION);
