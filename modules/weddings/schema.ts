@@ -9,8 +9,14 @@ export const DEFAULT_THEME: Theme = "kalyanam";
 
 /** A stored theme, or the default when it is an older name that no longer exists. */
 export function toTheme(value: string | undefined | null): Theme {
-  return (THEMES as readonly string[]).includes(value ?? "") ? (value as Theme) : DEFAULT_THEME;
+  if ((THEMES as readonly string[]).includes(value ?? "")) return value as Theme;
+  if (value && !warned.has(value)) {
+    warned.add(value);
+    console.warn(`Unexpected stored theme "${value}", reading it as ${DEFAULT_THEME}`);
+  }
+  return DEFAULT_THEME;
 }
+const warned = new Set<string>();
 
 // Zod schemas for the wedding routes, shared by the onboarding form and the API.
 // Field rules mirror docs/database-design.md.

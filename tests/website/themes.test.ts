@@ -1,11 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   COVER_COMPRESSION,
   compressImage,
   type ImageTools,
   RECEIPT_COMPRESSION,
 } from "@/lib/image-compress";
-import { THEMES } from "@/modules/weddings/schema";
+import { THEMES, type Theme } from "@/modules/weddings/schema";
 import { lookFor, THEME_LIST, THEME_LOOKS } from "@/modules/website/themes";
 
 describe("theme tokens", () => {
@@ -36,8 +36,40 @@ describe("theme tokens", () => {
     expect(THEME_LOOKS.blush.mood).toBe("Modern");
   });
 
-  it("reads an unknown theme as Kalyanam", () => {
-    expect(lookFor("classic")).toBe(THEME_LOOKS.kalyanam);
+  it("treats an unknown theme as a bug: loud in tests, a logged default in production", () => {
+    const unknown = "classic" as Theme;
+    expect(() => lookFor(unknown)).toThrow(/Unknown theme "classic"/);
+    vi.stubEnv("NODE_ENV", "production");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(lookFor(unknown)).toBe(THEME_LOOKS.kalyanam);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining("classic"));
+    } finally {
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("gives every theme a family, a font and a layout the public page can use", () => {
+    for (const { look } of THEME_LIST) {
+      expect(["traditional", "modern"]).toContain(look.family);
+      expect(look.headingFont).toContain(`--font-${look.font}`);
+      expect(look.mood).toBe(look.family === "modern" ? "Modern" : "Traditional");
+    }
+  });
+
+  it("makes the four themes look different", () => {
+    const ps = THEME_LIST.map((t) => t.look.palette);
+    for (const key of ["page", "text"] as const) {
+      expect(new Set(ps.map((p) => p[key])).size).toBe(ps.length);
+    }
+    // Kalyanam and Jasmine share the brief's gold; every other pair differs in accent too.
+    const accents = THEME_LIST.filter((t) => t.id !== "jasmine").map((t) => t.look.palette.accent);
+    expect(new Set(accents).size).toBe(accents.length);
+    const { studio, blush } = THEME_LOOKS;
+    expect(blush.family).toBe(studio.family);
+    expect(blush.headingStyle).not.toBe(studio.headingStyle);
+    expect(blush.palette.panel).not.toBe(studio.palette.panel);
   });
 });
 

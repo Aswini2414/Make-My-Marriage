@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COVER_FAILED_MESSAGE } from "@/components/website/CoverCard";
 import { WebsiteView } from "@/components/website/WebsiteView";
 import { COVER_COMPRESSION, ImageError, UNREADABLE_MESSAGE } from "@/lib/image-compress";
+import { THEMES } from "@/modules/weddings/schema";
+import { THEME_LIST } from "@/modules/website/themes";
 import { COUPLE, EVENTS, failure, fakeApi, json, site } from "./helpers";
 
 const push = vi.hoisted(() => vi.fn());
@@ -362,6 +364,35 @@ describe("look card", () => {
     expect(within(group).getByRole("radio", { name: /Jasmine/ })).toHaveAccessibleName(
       /Traditional/,
     );
+  });
+
+  it("lists the tiles from the themes list, and enables Save for each theme that isn't saved", async () => {
+    fakeApi({ [SITE]: () => json({ website: site() }) });
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    const group = screen.getByRole("radiogroup", { name: "Theme" });
+    const names = within(group)
+      .getAllByRole("radio")
+      .map((r) => (r as HTMLInputElement).value);
+    expect(names).toEqual(THEME_LIST.map((t) => t.id));
+    expect(names).toEqual([...THEMES]);
+    expect(screen.getByText(/This is your current theme/)).toBeInTheDocument();
+    for (const { id, look } of THEME_LIST) {
+      if (id === "kalyanam") continue;
+      await user.click(within(group).getByRole("radio", { name: new RegExp(look.label) }));
+      expect(screen.getByRole("button", { name: "Save theme" })).toBeEnabled();
+      expect(screen.queryByText(/This is your current theme/)).not.toBeInTheDocument();
+    }
+  });
+
+  it("says why Save theme is off when the picked theme is the saved one", async () => {
+    fakeApi({ [SITE]: () => json({ website: site({ theme: "blush" }) }) });
+    mount();
+    await ready();
+    expect(screen.getByRole("radio", { name: /Blush/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Save theme" })).toBeDisabled();
+    expect(screen.getByText(/This is your current theme/)).toBeInTheDocument();
   });
 
   it("updates the preview at once, and only Save theme sends it", async () => {

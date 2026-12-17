@@ -28,7 +28,7 @@ function Hero({ site, couple }: Props) {
     : "text-4xl lg:text-[length:clamp(2.25rem,15cqw,4.5rem)]";
   return (
     // Phone: date and names, photo, scroll cue. Desktop: names and cue left, photo right.
-    <header className="grid grid-cols-1 border-b border-(--site-text)/10 lg:min-h-[min(720px,92svh)] lg:grid-cols-12 lg:grid-rows-[1fr_auto]">
+    <header className="grid grid-cols-1 border-b border-(--site-rule) lg:min-h-[min(720px,92svh)] lg:grid-cols-12 lg:grid-rows-[1fr_auto]">
       <div className="site-fade flex flex-col gap-4 p-6 sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:justify-between lg:gap-8 lg:p-16">
         <div className="flex items-center justify-between gap-4">
           <p className="text-[11px] font-semibold tracking-widest text-(--site-accent-text)">
@@ -51,7 +51,7 @@ function Hero({ site, couple }: Props) {
         {coverUrl ? (
           <CoverPhoto src={coverUrl} couple={couple} />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center p-8">
+          <div className="absolute inset-0 flex items-center justify-center bg-(--site-panel) p-8">
             <BanyanScene line className="w-full max-w-lg" />
           </div>
         )}
@@ -73,7 +73,7 @@ function Events({ site, couple }: Props) {
       <h2 id="events" className="sr-only">
         Events
       </h2>
-      <ul className="divide-y divide-(--site-text)/10">
+      <ul className="divide-y divide-(--site-rule)">
         {site.events.map((event, i) => (
           <li key={i} className="flex flex-col gap-4 py-6 md:gap-10 md:py-10">
             <article className="grid grid-cols-1 gap-2 md:grid-cols-12 md:gap-8">
@@ -117,7 +117,7 @@ export function Modern({ site, couple }: Props) {
           id="welcome"
           // With no events there is nothing to rule off: the footer draws its own line.
           className={`flex flex-col items-center gap-2 px-6 py-10 text-center md:gap-4 md:py-24 ${
-            site.events.length > 0 ? "border-b border-(--site-text)/10" : ""
+            site.events.length > 0 ? "border-b border-(--site-rule)" : ""
           }`}
         >
           <SingleLeaf />
@@ -127,7 +127,7 @@ export function Modern({ site, couple }: Props) {
         {site.wedding.galleryEnabled && (
           <section
             aria-labelledby="gallery"
-            className="border-t border-(--site-text)/10 px-6 py-16 text-center"
+            className="border-t border-(--site-rule) px-6 py-16 text-center"
           >
             <h2 id="gallery" className={`${headingClass} text-3xl`}>
               Photo gallery

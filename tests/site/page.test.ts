@@ -228,7 +228,8 @@ describe("themes", () => {
   it("can be tried with ?theme= in development only", () => {
     expect(shownTheme("kalyanam", "jasmine", false)).toBe("jasmine");
     expect(shownTheme("kalyanam", "jasmine", true)).toBe("kalyanam");
-    expect(shownTheme("kalyanam", "nope", false)).toBe("kalyanam");
+    expect(() => shownTheme("kalyanam", "nope", false)).toThrow(/Unknown theme/);
+    expect(shownTheme("kalyanam", "nope", true)).toBe("kalyanam");
     expect(shownTheme("classic", undefined, false)).toBe("kalyanam");
   });
 

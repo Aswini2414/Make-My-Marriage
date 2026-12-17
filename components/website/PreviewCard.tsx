@@ -1,4 +1,5 @@
 import { formatDate, formatDayMonth } from "@/lib/dates";
+import type { Theme } from "@/modules/weddings/schema";
 import { lookFor } from "@/modules/website/themes";
 import { Card } from "./Card";
 import { headingStyle, initials } from "./LookCard";
@@ -7,7 +8,7 @@ import type { Couple, LiveLink } from "./types";
 type Props = {
   couple: Couple;
   /** The theme chosen on the page, saved or not. */
-  theme: string;
+  theme: Theme;
   coverUrl?: string;
   events: LiveLink[];
 };
@@ -24,7 +25,7 @@ export function PreviewCard({ couple, theme, coverUrl, events }: Props) {
         data-testid="preview"
         data-theme={theme}
       >
-        <div className="relative h-32" style={{ background: p.soft }}>
+        <div className="relative h-32" style={{ background: p.panel }}>
           {coverUrl ? (
             // A short-lived signed link, shown and never stored.
             // eslint-disable-next-line @next/next/no-img-element

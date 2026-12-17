@@ -59,7 +59,7 @@ export function LookCard({ website, couple, value, onPick, onSaved }: Props) {
         aria-label="Theme"
         className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
       >
-        {THEME_LIST.filter((t) => website.themes.includes(t.id)).map(({ id, look }) => {
+        {THEME_LIST.map(({ id, look }) => {
           const selected = id === value;
           return (
             <label
@@ -99,9 +99,14 @@ export function LookCard({ website, couple, value, onPick, onSaved }: Props) {
         })}
       </div>
       {error && <FormBanner className="mb-4">{error}</FormBanner>}
-      <Button className="h-11 px-6" disabled={!changed || saving} onClick={() => void save()}>
-        {saving ? "Saving…" : "Save theme"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button className="h-11 px-6" disabled={!changed || saving} onClick={() => void save()}>
+          {saving ? "Saving…" : "Save theme"}
+        </Button>
+        {!changed && (
+          <p className="text-sm text-ink-secondary">This is your current theme, saved.</p>
+        )}
+      </div>
     </Card>
   );
 }

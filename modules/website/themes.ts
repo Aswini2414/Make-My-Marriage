@@ -1,4 +1,4 @@
-import { THEMES, type Theme, toTheme } from "@/modules/weddings/schema";
+import { DEFAULT_THEME, THEMES, type Theme, toTheme } from "@/modules/weddings/schema";
 
 // The look of each wedding website theme: one place for the palettes and heading fonts, used by
 // the theme tiles and the preview on the Website page, and by the public pages in 7C. No
@@ -19,6 +19,10 @@ export type ThemePalette = {
   accentText: string;
   /** Quieter running text, also readable on `page` and `soft`. */
   muted: string;
+  /** The hero illustration's panel (Studio draws none: it is the page colour). */
+  panel: string;
+  /** Hairlines between sections, a solid colour that reads on `page`. */
+  rule: string;
 };
 
 /** The garlands' flowers: the same in both themes that have one, as the design draws them. */
@@ -29,13 +33,23 @@ export type ThemeLook = {
   /** Shown under the name on the theme tile. */
   mood: "Traditional" | "Modern";
   palette: ThemePalette;
-  /** A CSS font-family stack. The font files are loaded by the page that uses it. */
+  /** Which page layout draws the theme. The public page reads this, never a theme name. */
+  family: "traditional" | "modern";
+  /** Which heading font the theme loads. */
+  font: HeadingFont;
+  /** The traditional layout's garland (traditional themes only; marigold when left out). */
+  garland?: "marigold" | "jasmine";
+  /** A CSS font-family stack, made from `font`. The font files are loaded by the page. */
   headingFont: string;
   headingStyle: "normal" | "italic";
 };
 
-const CORMORANT = 'var(--font-cormorant), Georgia, "Times New Roman", serif';
-const NEWSREADER = 'var(--font-newsreader), Georgia, "Times New Roman", serif';
+export type HeadingFont = "cormorant" | "newsreader";
+
+const STACKS: Record<HeadingFont, string> = {
+  cormorant: 'var(--font-cormorant), Georgia, "Times New Roman", serif',
+  newsreader: 'var(--font-newsreader), Georgia, "Times New Roman", serif',
+};
 
 export const THEME_LOOKS: Record<Theme, ThemeLook> = {
   kalyanam: {
@@ -49,8 +63,13 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       soft: "#F3E9DA",
       accentText: "#2F4A3A",
       muted: "#73404B",
+      panel: "#F3E9DA",
+      rule: "#E3D4B8",
     },
-    headingFont: CORMORANT,
+    family: "traditional",
+    font: "cormorant",
+    garland: "marigold",
+    headingFont: STACKS.cormorant,
     headingStyle: "normal",
   },
   jasmine: {
@@ -64,8 +83,13 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       soft: "#EEF1E8",
       accentText: "#4A6653",
       muted: "#4F6354",
+      panel: "#EEF1E8",
+      rule: "#D5DCCB",
     },
-    headingFont: CORMORANT,
+    family: "traditional",
+    font: "cormorant",
+    garland: "jasmine",
+    headingFont: STACKS.cormorant,
     headingStyle: "normal",
   },
   studio: {
@@ -79,24 +103,32 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
       soft: "#F4F1EC",
       accentText: "#556B55",
       muted: "#5F5A66",
+      panel: "#FFFFFF",
+      rule: "#E8E8E9",
     },
-    headingFont: NEWSREADER,
+    family: "modern",
+    font: "newsreader",
+    headingFont: STACKS.newsreader,
     headingStyle: "normal",
   },
   blush: {
     label: "Blush",
     mood: "Modern",
     palette: {
-      page: "#FBF3EE",
-      text: "#3B3030",
-      accent: "#8FA58F",
-      secondary: "#F2D4C4",
-      soft: "#F6E3D8",
-      accentText: "#4F6650",
-      muted: "#655353",
+      page: "#FCF5EF",
+      text: "#2F4538",
+      accent: "#E9BBA3",
+      secondary: "#8FA58F",
+      soft: "#F7E2D6",
+      accentText: "#4E6B57",
+      muted: "#566B5D",
+      panel: "#F7E2D6",
+      rule: "#EFCDBA",
     },
-    headingFont: NEWSREADER,
-    headingStyle: "normal",
+    family: "modern",
+    font: "newsreader",
+    headingFont: STACKS.newsreader,
+    headingStyle: "italic",
   },
 };
 
@@ -105,16 +137,26 @@ export const THEME_LIST: { id: Theme; look: ThemeLook }[] = THEMES.map((id) => (
   look: THEME_LOOKS[id],
 }));
 
-/** The look for a theme name, with an unknown name read as the default, like the server does. */
-export function lookFor(theme: string): ThemeLook {
-  return THEME_LOOKS[theme as Theme] ?? THEME_LOOKS.kalyanam;
+/**
+ * The look for a theme. An unknown key is a bug: it throws in development and tests. In
+ * production the page must not break, so it logs the key and draws the default.
+ */
+export function lookFor(theme: Theme): ThemeLook {
+  const look = THEME_LOOKS[theme];
+  if (look) return look;
+  if (process.env.NODE_ENV !== "production") throw new Error(`Unknown theme "${theme}"`);
+  console.error(`Unknown theme "${theme}", drawing ${DEFAULT_THEME}`);
+  return THEME_LOOKS[DEFAULT_THEME];
 }
 
 /**
  * The theme to draw. Outside production, `?theme=` tries another one on a real site without
- * saving it; in production the address can't change the look.
+ * saving it (an unknown name throws); in production the address can't change the look.
  */
 export function shownTheme(saved: string, asked: string | undefined, production: boolean): Theme {
-  if (!production && asked && (THEMES as readonly string[]).includes(asked)) return asked as Theme;
+  if (!production && asked) {
+    if (!(THEMES as readonly string[]).includes(asked)) throw new Error(`Unknown theme "${asked}"`);
+    return asked as Theme;
+  }
   return toTheme(saved);
 }
