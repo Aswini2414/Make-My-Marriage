@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { formatEventWhen } from "@/lib/dates";
 import type { PublicEvent } from "@/modules/website/public";
 import { mapsSearchUrl } from "@/modules/vendors/schema";
-import type { CoverFraming } from "@/modules/website/cover";
+import type { CoverFit, CoverFraming } from "@/modules/website/cover";
 import { CoverImage } from "./CoverImage";
 import { LiveStream } from "./LiveStream";
 
@@ -105,17 +105,19 @@ export function ScrollCue({ className, children }: { className: string; children
   );
 }
 
-/** The cover photo, framed as the couple chose. CSS fills the hero with it. */
+/** The cover photo, framed as the couple chose: filling the hero, or whole (`fit`). */
 export function CoverPhoto({
   src,
   couple,
   framing,
+  fit,
 }: {
   src: string;
   couple: string;
   framing: Partial<CoverFraming>;
+  fit?: CoverFit;
 }) {
-  return <CoverImage src={src} alt={couple} framing={framing} />;
+  return <CoverImage src={src} alt={couple} framing={framing} fit={fit} />;
 }
 
 // `anywhere`, not `break-words`: only it lets a flex item shrink below one very long word.

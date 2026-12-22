@@ -152,6 +152,7 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
             src={coverUrl}
             alt="Your cover photo"
             framing={framingFromFields(website)}
+            fit={website.coverFit}
             onError={() => setBroken(coverUrl)}
             priority={false}
           />

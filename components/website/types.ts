@@ -1,4 +1,5 @@
 import type { Theme } from "@/modules/weddings/schema";
+import type { CoverFit } from "@/modules/website/cover";
 
 /** What GET /api/wedding/website returns (docs/api-design.md, "Wedding website"). */
 export type LiveLink = {
@@ -23,6 +24,8 @@ export type Website = {
   coverFocusX: number;
   coverFocusY: number;
   coverZoom: number;
+  /** Fill the frame, or show the whole photo. */
+  coverFit: CoverFit;
   liveLinks: LiveLink[];
 };
 

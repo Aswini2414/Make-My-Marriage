@@ -104,6 +104,7 @@ const framed = (fileId: string, over: Record<string, unknown> = {}) => ({
   coverFocusX: 40,
   coverFocusY: 20,
   coverZoom: 1.5,
+  coverFit: "fill",
   ...over,
 });
 const delCover = (userId: string) =>
@@ -577,6 +578,76 @@ describe("cover photo", () => {
     }
   });
 
+  it("reads an older wedding as fill, and saves fit with the fill settings kept", async () => {
+    const a = await member("admin");
+    expect((await site(a.userId).then((r) => r.json())).website.coverFit).toBe("fill");
+    // An older wedding has no coverFit stored at all.
+    expect((await Wedding.findById(a.weddingId).lean())!.coverFit).toBeUndefined();
+    const f = await coverFile(a.userId);
+    await putCover(a.userId, f.fileId);
+    const res = await patchCover(
+      a.userId,
+      framed(f.fileId, { coverFit: "fit", coverFocusX: 10, coverZoom: 2 }),
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json()).website).toMatchObject({
+      coverFit: "fit",
+      coverFocusX: 10,
+      coverZoom: 2,
+    });
+    const w = (await Wedding.findById(a.weddingId).lean())!;
+    expect([w.coverFit, w.coverFocusX, w.coverZoom]).toEqual(["fit", 10, 2]);
+    // Switching back sends the same numbers and finds them unchanged.
+    const back = await patchCover(a.userId, framed(f.fileId, { coverFocusX: 10, coverZoom: 2 }));
+    expect((await back.json()).website).toMatchObject({ coverFit: "fill", coverFocusX: 10 });
+  });
+
+  it("checks coverFit: only fill or fit; left out, the saved mode stays", async () => {
+    const a = await member("admin");
+    const f = await coverFile(a.userId);
+    await putCover(a.userId, f.fileId);
+    for (const bad of ["cover", "FIT", "", null, 1, true]) {
+      const res = await patchCover(a.userId, framed(f.fileId, { coverFit: bad }));
+      expect(res.status, String(bad)).toBe(400);
+      expect(Object.keys((await res.json()).error.fields)).toEqual(["coverFit"]);
+    }
+    const body: Record<string, unknown> = framed(f.fileId);
+    delete body.coverFit;
+    // An older client sends only the numbers: it saves them and the mode is untouched.
+    await patchCover(a.userId, framed(f.fileId, { coverFit: "fit" }));
+    const old = await patchCover(a.userId, body);
+    expect(old.status).toBe(200);
+    const w = (await Wedding.findById(a.weddingId).lean())!;
+    expect(w.coverFit).toBe("fit");
+  });
+
+  it("puts a replaced photo back to fill and clears the mode when the photo is removed", async () => {
+    const a = await member("admin");
+    const one = await coverFile(a.userId);
+    const two = await coverFile(a.userId);
+    await putCover(a.userId, one.fileId);
+    await patchCover(a.userId, framed(one.fileId, { coverFit: "fit" }));
+    // The same photo again keeps the mode.
+    await putCover(a.userId, one.fileId);
+    expect((await Wedding.findById(a.weddingId).lean())!.coverFit).toBe("fit");
+    const replaced = await putCover(a.userId, two.fileId);
+    expect((await replaced.json()).website).toMatchObject({ coverFit: "fill", coverZoom: 1 });
+    expect((await Wedding.findById(a.weddingId).lean())!.coverFit).toBe("fill");
+    await patchCover(a.userId, framed(two.fileId, { coverFit: "fit" }));
+    expect((await (await delCover(a.userId)).json()).website.coverFit).toBe("fill");
+    expect((await Wedding.findById(a.weddingId).lean())!.coverFit).toBeUndefined();
+  });
+
+  it("gives the public and preview answers the mode", async () => {
+    const p = await published();
+    const f = await coverFile(p.userId);
+    await putCover(p.userId, f.fileId);
+    await patchCover(p.userId, framed(f.fileId, { coverFit: "fit" }));
+    expect((await (await pub(p.slug)).json()).wedding.coverFit).toBe("fit");
+    const { getPreviewWebsite } = await import("@/modules/website/public");
+    expect((await getPreviewWebsite(String(p.weddingId))).wedding.coverFit).toBe("fit");
+  });
+
   it("refuses framing for a photo that is not the current cover, or when there is none", async () => {
     const a = await member("admin");
     const b = await member("admin");
@@ -642,6 +713,7 @@ describe("cover photo", () => {
     expect(Object.keys(body.wedding).sort()).toEqual(
       [
         "brideName",
+        "coverFit",
         "coverFocusX",
         "coverFocusY",
         "coverUrl",
@@ -742,6 +814,7 @@ describe("GET /api/public/w/:slug", () => {
     expect(Object.keys(data.wedding).sort()).toEqual(
       [
         "brideName",
+        "coverFit",
         "coverFocusX",
         "coverFocusY",
         "coverUrl",

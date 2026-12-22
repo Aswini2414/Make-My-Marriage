@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   COVER_DEFAULTS,
+  type CoverFit,
   type CoverFraming,
   clampFraming,
   dragToFocus,
@@ -29,8 +30,11 @@ type Size = { width: number; height: number };
  * started from, and a sparse spoken message. The drag, key and pinch handlers all change the same
  * framing, so the two previews always show the same thing.
  */
-export function useCoverAdjuster(initial: CoverFraming) {
+export function useCoverAdjuster(initial: CoverFraming, initialFit: CoverFit = "fill") {
   const [start] = useState(() => clampFraming(initial));
+  const [startFit] = useState<CoverFit>(initialFit);
+  // Switching mode never touches `framing`, so switching back finds the fill settings as they were.
+  const [fit, setFitState] = useState<CoverFit>(initialFit);
   const [framing, setFraming] = useState<CoverFraming>(start);
   const [message, setMessage] = useState("");
   const last = useRef<{ moved: boolean; zoomed: boolean }>({ moved: false, zoomed: false });
@@ -44,6 +48,8 @@ export function useCoverAdjuster(initial: CoverFraming) {
     if (!touched) return;
     const timer = setTimeout(() => {
       const { moved, zoomed } = last.current;
+      // Nothing pending (a mode switch cleared it): leave the mode message alone.
+      if (!moved && !zoomed) return;
       last.current = { moved: false, zoomed: false };
       said.current += 1;
       const words = [moved && "Focus moved.", zoomed && `Zoom ${framing.zoom.toFixed(1)}x.`]
@@ -61,17 +67,37 @@ export function useCoverAdjuster(initial: CoverFraming) {
     setTouched((n) => n + 1);
   }
 
+  function setFit(next: CoverFit) {
+    if (next === fit) return;
+    setFitState(next);
+    // A drag or zoom message still waiting must not replace this one.
+    last.current = { moved: false, zoomed: false };
+    said.current += 1;
+    const words = next === "fit" ? "Showing the whole photo" : "Filling the frame";
+    setMessage(said.current % 2 ? `${words}\u200b` : words);
+  }
+
   return {
     framing,
     start,
-    changed: !sameFraming(framing, start),
+    fit,
+    setFit,
+    changed: !sameFraming(framing, start) || fit !== startFit,
     message,
     set: apply,
     nudge: (dx: number, dy: number) => apply(nudgeFocus(framing, dx, dy)),
     zoomTo: (zoom: number) => apply(withZoom(framing, zoom)),
     zoomBy: (delta: number) =>
       apply(withZoom(framing, Math.round((framing.zoom + delta) * 100) / 100)),
-    reset: () => apply({ ...COVER_DEFAULTS }),
+    reset: () => {
+      if (fit === "fit") {
+        // Only the mode change is announced.
+        setFraming({ ...COVER_DEFAULTS });
+        setFit("fill");
+      } else {
+        apply({ ...COVER_DEFAULTS });
+      }
+    },
   };
 }
 

@@ -4,12 +4,16 @@ import {
   COVER_FRAMES,
   clampFraming,
   coverFrameVars,
+  coverGeometry,
   coverImageStyle,
   coversFrame,
   dragToFocus,
+  fitRect,
   frameRatio,
+  insideFrame,
   nudgeFocus,
   photoRect,
+  storedFit,
   storedFraming,
   withZoom,
 } from "@/modules/website/cover";
@@ -175,5 +179,75 @@ describe("dragging", () => {
 
   it("keeps the zoom", () => {
     expect(dragToFocus({ focusX: 50, focusY: 50, zoom: 2 }, 10, 10, frame, LANDSCAPE).zoom).toBe(2);
+  });
+});
+
+describe("fit: the whole photo, nothing cropped", () => {
+  const photos = {
+    tall: { width: 1500, height: 2000 },
+    "very tall": { width: 1000, height: 3000 },
+    wide: { width: 2000, height: 1125 },
+    panorama: { width: 6000, height: 800 },
+    square: { width: 1200, height: 1200 },
+    tiny: { width: 300, height: 200 },
+  };
+  const frames = Object.entries(COVER_FRAMES).flatMap(([family, shapes]) =>
+    Object.entries(shapes).map(([kind, shape]) => ({
+      name: `${family} ${kind}`,
+      frame: { width: 100 * shape[0], height: 100 * shape[1] },
+    })),
+  );
+
+  for (const [photoName, image] of Object.entries(photos)) {
+    for (const { name, frame } of frames) {
+      it(`shows the ${photoName} photo in full in the ${name} frame`, () => {
+        const rect = fitRect(frame, image);
+        // Nothing is cropped: the photo's box lies fully inside the frame ...
+        expect(insideFrame(frame, rect)).toBe(true);
+        // ... keeps its own shape ...
+        expect(rect.width / rect.height).toBeCloseTo(image.width / image.height, 6);
+        // ... is centred ...
+        expect(rect.left).toBeCloseTo(frame.width - rect.left - rect.width, 6);
+        expect(rect.top).toBeCloseTo(frame.height - rect.top - rect.height, 6);
+        // ... and is never enlarged past its own pixels.
+        expect(rect.width).toBeLessThanOrEqual(image.width + 1e-9);
+        expect(rect.height).toBeLessThanOrEqual(image.height + 1e-9);
+        // The shared dispatcher gives the same box, whatever the fill settings were.
+        expect(coverGeometry("fit", frame, image, { focusX: 0, focusY: 100, zoom: 3 })).toEqual(
+          rect,
+        );
+      });
+    }
+  }
+
+  it("fills the frame to the edge when the photo is bigger and has the frame's shape", () => {
+    const rect = fitRect({ width: 160, height: 90 }, { width: 1600, height: 900 });
+    expect(rect).toEqual({ left: 0, top: 0, width: 160, height: 90 });
+  });
+
+  it("does not enlarge a small photo to the frame", () => {
+    const rect = fitRect({ width: 1000, height: 1000 }, photos.tiny);
+    expect(rect).toEqual({ left: 350, top: 400, width: 300, height: 200 });
+  });
+
+  it("leaves fill alone: still covers the frame at every focus point and zoom", () => {
+    const frame = { width: 160, height: 90 };
+    for (const image of Object.values(photos).filter((p) => p.width >= 1000)) {
+      for (const [focusX, focusY, zoom] of [
+        [0, 0, 1],
+        [100, 100, 3],
+        [50, 35, 1],
+        [0, 100, 2.5],
+      ] as const) {
+        const rect = coverGeometry("fill", frame, image, { focusX, focusY, zoom });
+        expect(rect).toEqual(photoRect(frame, image, { focusX, focusY, zoom }));
+        expect(coversFrame(frame, rect)).toBe(true);
+      }
+    }
+  });
+
+  it("reads anything but fit as fill", () => {
+    expect(storedFit("fit")).toBe("fit");
+    for (const v of ["fill", undefined, null, "FIT", "cover", 1]) expect(storedFit(v)).toBe("fill");
   });
 });

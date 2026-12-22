@@ -10,13 +10,15 @@ export function GuestsSeeCard({ couple }: { couple: Couple }) {
       <dl className="divide-y divide-border text-sm">
         <div className="flex items-center justify-between gap-4 py-3">
           <dt className="text-ink-secondary">Names</dt>
-          <dd className="text-right font-medium text-ink">
+          <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere] text-ink">
             {couple.brideName} &amp; {couple.groomName}
           </dd>
         </div>
         <div className="flex items-center justify-between gap-4 py-3">
           <dt className="text-ink-secondary">Date</dt>
-          <dd className="text-right font-medium text-ink">{formatDate(couple.weddingDate)}</dd>
+          <dd className="min-w-0 text-right font-medium [overflow-wrap:anywhere] text-ink">
+            {formatDate(couple.weddingDate)}
+          </dd>
         </div>
       </dl>
       <p className="mt-3 text-xs text-ink-secondary">

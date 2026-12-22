@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/Toast";
 import { patchJson } from "@/lib/api-client";
 import {
   COVER_FRAMES,
+  type CoverFit,
   type CoverFraming,
   frameRatio,
   framingFromFields,
@@ -29,6 +30,12 @@ type Size = { width: number; height: number };
 
 export const ADJUST_HINT =
   "Drag to choose what guests see. Faces usually look best in the upper half of the frame.";
+export const FIT_HINT = "The whole photo is shown. The empty space is softly filled.";
+
+const MODES: { value: CoverFit; label: string }[] = [
+  { value: "fill", label: "Fill the frame" },
+  { value: "fit", label: "Fit the whole photo" },
+];
 
 type Props = {
   website: Website;
@@ -52,6 +59,7 @@ function Frame({
   size,
   onSize,
   onError,
+  vars,
 }: {
   label: string;
   shape: readonly [number, number];
@@ -62,25 +70,38 @@ function Frame({
   size?: Size;
   onSize: (size: Size) => void;
   onError: () => void;
+  /** The saved theme's page and line colours, for the soft background in Fit. */
+  vars: React.CSSProperties;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const gestures = useFrameGestures(frame, adjuster, size);
+  const whole = adjuster.fit === "fit";
   return (
     <figure className="flex min-w-0 flex-col items-center gap-2" style={{ width }}>
       <div
         ref={frame}
-        tabIndex={0}
         role="group"
-        aria-label={`${label} preview. Use the arrow keys to move the view, and Shift for bigger steps.`}
-        style={{ aspectRatio: frameRatio(shape), touchAction: "none" }}
-        className="relative w-full cursor-grab overflow-hidden rounded-input border border-border bg-ivory outline-none select-none focus-visible:ring-2 focus-visible:ring-plum focus-visible:ring-offset-2 active:cursor-grabbing"
-        {...gestures}
-        onPointerCancel={gestures.onPointerUp}
+        aria-label={
+          whole
+            ? `${label} preview. The whole photo is shown.`
+            : `${label} preview. Use the arrow keys to move the view, and Shift for bigger steps.`
+        }
+        style={{
+          aspectRatio: frameRatio(shape),
+          ...(whole ? vars : { ...vars, touchAction: "none" }),
+        }}
+        className={`relative w-full overflow-hidden rounded-input border border-border bg-ivory outline-none select-none ${
+          whole
+            ? ""
+            : "cursor-grab focus-visible:ring-2 focus-visible:ring-plum focus-visible:ring-offset-2 active:cursor-grabbing"
+        }`}
+        {...(whole ? {} : { tabIndex: 0, ...gestures, onPointerCancel: gestures.onPointerUp })}
       >
         <CoverImage
           src={src}
           alt={alt}
           framing={adjuster.framing}
+          fit={adjuster.fit}
           onSize={onSize}
           onError={onError}
           priority={false}
@@ -94,13 +115,16 @@ function Frame({
 /** The photo adjuster: drag, zoom and see the result as guests will, then Save. */
 export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSaved }: Props) {
   const toast = useToast();
-  const adjuster = useCoverAdjuster(framingFromFields(website));
+  const adjuster = useCoverAdjuster(framingFromFields(website), website.coverFit);
   const [size, setSize] = useState<Size>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [broken, setBroken] = useState(false);
   const family = lookFor(website.theme).family;
   const frames = COVER_FRAMES[family];
+  const palette = lookFor(website.theme).palette;
+  const vars = { "--site-page": palette.page, "--site-rule": palette.rule } as React.CSSProperties;
+  const whole = adjuster.fit === "fit";
 
   async function save() {
     if (saving || !website.coverFileId) return;
@@ -112,6 +136,7 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
       coverFocusX: framing.focusX,
       coverFocusY: framing.focusY,
       coverZoom: framing.zoom,
+      coverFit: adjuster.fit,
     });
     setSaving(false);
     if (!res.ok) return setError(res.error.fields?.fileId ?? res.error.message);
@@ -125,6 +150,31 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
   return (
     <Modal label="Adjust cover photo" onClose={() => !saving && onClose()} large>
       <h2 className="mb-1 font-display text-[28px] leading-tight text-ink">Adjust cover photo</h2>
+      <div className="mt-3 mb-1 flex justify-center">
+        <div
+          role="radiogroup"
+          aria-label="How the photo is shown"
+          className="inline-flex max-w-full rounded-full border border-border bg-surface p-1"
+        >
+          {MODES.map(({ value, label }) => (
+            <label
+              key={value}
+              className="relative flex h-10 cursor-pointer items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-ink-secondary has-checked:bg-plum has-checked:text-ivory has-focus-visible:ring-2 has-focus-visible:ring-plum has-focus-visible:ring-offset-2 sm:px-4"
+            >
+              <input
+                type="radio"
+                name="cover-mode"
+                value={value}
+                checked={adjuster.fit === value}
+                disabled={!ready}
+                onChange={() => adjuster.setFit(value)}
+                className="absolute inset-0 cursor-pointer opacity-0"
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
       {fresh && (
         <p className="mb-3 text-sm text-ink-secondary">
           Your photo is already saved. Cancel keeps it with the default position.
@@ -146,6 +196,7 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
             size={size}
             onSize={setSize}
             onError={() => setBroken(true)}
+            vars={vars}
           />
           <Frame
             label="On phones"
@@ -157,19 +208,22 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
             size={size}
             onSize={setSize}
             onError={() => setBroken(true)}
+            vars={vars}
           />
         </div>
       )}
-      <p className="mb-4 text-center text-sm text-ink-secondary">{ADJUST_HINT}</p>
+      <p className="mb-4 text-center text-sm text-ink-secondary">
+        {whole ? FIT_HINT : ADJUST_HINT}
+      </p>
 
-      <div className="mb-4 flex items-center gap-3">
+      <div hidden={whole} className="mb-4 flex items-center gap-3">
         <label htmlFor="cover-zoom" className="shrink-0 label">
           Zoom
         </label>
         <button
           type="button"
           aria-label="Zoom out"
-          disabled={!ready || adjuster.framing.zoom <= ZOOM_MIN}
+          disabled={!ready || whole || adjuster.framing.zoom <= ZOOM_MIN}
           onClick={() => adjuster.zoomBy(-ZOOM_STEP)}
           className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border text-ink disabled:opacity-40"
         >
@@ -182,7 +236,7 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
           max={ZOOM_MAX}
           step={0.01}
           value={adjuster.framing.zoom}
-          disabled={!ready}
+          disabled={!ready || whole}
           aria-valuetext={zoomLabel}
           onChange={(e) => adjuster.zoomTo(Number(e.target.value))}
           className="h-9 min-w-0 flex-1 accent-plum"
@@ -190,7 +244,7 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
         <button
           type="button"
           aria-label="Zoom in"
-          disabled={!ready || adjuster.framing.zoom >= ZOOM_MAX}
+          disabled={!ready || whole || adjuster.framing.zoom >= ZOOM_MAX}
           onClick={() => adjuster.zoomBy(ZOOM_STEP)}
           className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border text-ink disabled:opacity-40"
         >

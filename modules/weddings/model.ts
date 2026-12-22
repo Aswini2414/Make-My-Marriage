@@ -21,6 +21,7 @@ const weddingSchema = new Schema(
     coverFocusX: { type: Number, min: 0, max: 100 },
     coverFocusY: { type: Number, min: 0, max: 100 },
     coverZoom: { type: Number, min: 1, max: 3 },
+    coverFit: { type: String, enum: ["fill", "fit"] },
     slug: { type: String, required: true, minlength: 3, maxlength: 60, match: SLUG_PATTERN },
     theme: { type: String, enum: THEMES, required: true, default: DEFAULT_THEME },
     websitePublished: { type: Boolean, required: true, default: false },

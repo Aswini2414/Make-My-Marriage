@@ -166,6 +166,7 @@ function Page({ couple, isAdmin }: Props) {
                 theme={theme}
                 coverUrl={coverUrl}
                 framing={framingFromFields(website)}
+                fit={website.coverFit}
                 events={website.liveLinks}
               />
             </div>

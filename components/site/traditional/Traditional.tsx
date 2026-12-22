@@ -1,4 +1,4 @@
-import { framingFromFields } from "@/modules/website/cover";
+import { framingFromFields, storedFit } from "@/modules/website/cover";
 import type { PublicWebsite } from "@/modules/website/public";
 import { formatDate } from "@/lib/dates";
 import { KeyboardArrowDownIcon, LocationOnIcon, SpaIcon } from "@/components/icons";
@@ -51,11 +51,38 @@ function Hero({ site, couple, garland }: Props) {
       </header>
     );
   }
+  if (storedFit(site.wedding.coverFit) === "fit") {
+    // The whole photo, with nothing on it: the names and date sit below it on the page colour.
+    return (
+      <header className="relative flex flex-col bg-(--site-page) text-(--site-text)">
+        <div className="w-screen max-w-full">
+          <Garland kind={garland} />
+        </div>
+        <div className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:max-h-[max(80svh,560px)]">
+          <CoverPhoto
+            src={coverUrl}
+            couple={couple}
+            framing={framingFromFields(site.wedding)}
+            fit="fit"
+          />
+        </div>
+        <div className="site-fade relative flex flex-col items-center px-8 pt-12 pb-14 text-center">
+          {emblem}
+          <h1 className={`${headingClass} text-5xl sm:text-7xl`}>{couple}</h1>
+          <p className="mt-4 text-lg text-(--site-muted)">{date}</p>
+          <ScrollCue className="mt-10 flex flex-col items-center gap-1 text-(--site-muted)">
+            {chevron}
+          </ScrollCue>
+        </div>
+      </header>
+    );
+  }
   return (
-    // The text on the photo is light in every theme, over a deep wash of the theme's text colour.
+    // The text on the photo is light in every theme, over a deep wash of the theme's text colour
+    // (80% or more where the text is, so it passes AA even over a white photo).
     <header className="relative flex aspect-(--cover-phone) flex-col justify-end overflow-hidden bg-(--site-text) text-(--site-page) sm:aspect-(--cover-desktop) sm:min-h-[min(560px,92svh)] lg:max-h-[max(92svh,640px)]">
       <CoverPhoto src={coverUrl} couple={couple} framing={framingFromFields(site.wedding)} />
-      <div className="absolute inset-0 bg-linear-to-t from-(--site-text)/90 via-(--site-text)/70 via-45% to-(--site-text)/20" />
+      <div className="absolute inset-0 bg-linear-to-t from-(--site-text)/90 via-(--site-text)/80 via-55% to-(--site-text)/20" />
       <div className="absolute inset-x-0 top-0">
         <Garland kind={garland} />
       </div>

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { slug, THEMES } from "@/modules/weddings/schema";
+import { COVER_FITS } from "./cover";
 import { youtubeLinkField } from "./youtube";
 
 // Zod schemas for the website routes. See "Wedding website" in docs/api-design.md. No
@@ -24,12 +25,14 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const framing = (min: number, max: number, message: string) =>
   z.number({ error: message }).min(min, message).max(max, message).transform(round2);
 
-/** How the cover is framed: which file it is for, the focus point (0 to 100) and the zoom. */
+/** How the cover is shown: which file it is for, the focus point (0 to 100), the zoom and fill or fit. */
 export const coverFramingSchema = z.object({
   fileId,
   coverFocusX: framing(0, 100, "Use a number from 0 to 100."),
   coverFocusY: framing(0, 100, "Use a number from 0 to 100."),
   coverZoom: framing(1, 3, "Use a number from 1 to 3."),
+  // Optional: an older client that sends only the three numbers still saves, and the stored mode stays.
+  coverFit: z.enum(COVER_FITS, "Choose Fill the frame or Fit the whole photo.").optional(),
 });
 
 // An empty string clears the link, like null.

@@ -47,6 +47,7 @@ const site = (
     coverFocusX: 50,
     coverFocusY: 35,
     coverZoom: 1,
+    coverFit: "fill",
     ...wedding,
   },
   events,
@@ -114,6 +115,78 @@ describe.each(THEMES)("the %s theme", (theme) => {
     const img = screen.getByRole("img", { name: "Radha & Krishna" });
     expect(img.style.objectPosition).toBe("50% 35%");
     expect(img.style.transform).toBe("");
+  });
+
+  describe("showing the whole photo (fit)", () => {
+    const COVER = "/api/public/w/x/cover?v=1";
+    const fitSite = () => site({ coverUrl: COVER, coverFit: "fit" });
+
+    it("draws the whole photo through the shared CoverImage, with a soft copy behind it", () => {
+      const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
+      const photo = screen.getByRole("img", { name: "Radha & Krishna" });
+      expect(photo).toHaveAttribute("src", COVER);
+      expect(photo).not.toHaveClass("object-cover");
+      // Its box is the whole frame (nothing moves when it loads); scale-down draws the photo
+      // inside it, centred and never enlarged.
+      expect(photo).toHaveClass("size-full", "object-scale-down");
+      expect(photo.style.transform).toBe("");
+      const frame = photo.closest("[data-cover-frame]")!;
+      expect(frame).toHaveAttribute("data-cover-fit", "fit");
+      // The decorative copy: hidden from assistive technology, no alt text, the same address
+      // (so one request), cover-fitted, blurred, and without the high priority.
+      const backdrop = container.querySelector("[data-cover-backdrop]")!;
+      expect(backdrop).toHaveAttribute("aria-hidden", "true");
+      expect(backdrop).toHaveAttribute("alt", "");
+      expect(backdrop).toHaveAttribute("src", COVER);
+      expect(backdrop).toHaveClass("object-cover", "blur-[24px]", "scale-125");
+      expect(backdrop).not.toHaveAttribute("fetchpriority");
+      // Only the photo itself is the high priority image and has the explicit size.
+      expect(photo).toHaveAttribute("fetchpriority", "high");
+      expect(photo).toHaveAttribute("width", "1600");
+      expect(photo).toHaveAttribute("height", "1067");
+      expect(container.querySelectorAll("img[fetchpriority]")).toHaveLength(1);
+      // Exactly one image the screen reader can find.
+      expect(screen.getAllByRole("img")).toHaveLength(1);
+    });
+
+    it("never puts the names or the date on the photo", () => {
+      const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
+      const frame = container.querySelector("[data-cover-frame]")!;
+      const names = screen.getByRole("heading", { level: 1 });
+      expect(frame.contains(names)).toBe(false);
+      expect(frame.contains(screen.getByText("14 February 2027"))).toBe(false);
+      // Nothing is laid over the photo's block: no wash, no gold frame, only the photo.
+      expect([...frame.parentElement!.children]).toEqual([frame]);
+      expect(frame.parentElement!.contains(names)).toBe(false);
+      // Reading order matches the look: the photo comes before the names in the markup too.
+      expect(frame.compareDocumentPosition(names) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("keeps fill's overlay layout when the mode is fill", () => {
+      const { container } = render(<WeddingSite site={site({ coverUrl: COVER })} theme={theme} />);
+      expect(container.querySelector("[data-cover-backdrop]")).toBeNull();
+      const photo = screen.getByRole("img", { name: "Radha & Krishna" });
+      expect(photo).toHaveClass("object-cover");
+      const family = ["studio", "blush"].includes(theme) ? "modern" : "traditional";
+      if (family === "traditional") {
+        // The names are on the photo, under a deep wash.
+        const header = photo.closest("header")!;
+        expect(header.contains(screen.getByRole("heading", { level: 1 }))).toBe(true);
+        expect(
+          header.querySelector(".from-\\(--site-text\\)\\/90.via-\\(--site-text\\)\\/80"),
+        ).not.toBeNull();
+      }
+    });
+
+    it("treats an unknown mode as fill", () => {
+      render(
+        <WeddingSite
+          site={site({ coverUrl: COVER, coverFit: "cover" as unknown as "fill" })}
+          theme={theme}
+        />,
+      );
+      expect(screen.getByRole("img", { name: "Radha & Krishna" })).toHaveClass("object-cover");
+    });
   });
 
   it("draws a scene instead when there is no cover photo", () => {

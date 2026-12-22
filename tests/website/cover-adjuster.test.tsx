@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ADJUST_HINT, CoverAdjuster } from "@/components/website/CoverAdjuster";
+import { ADJUST_HINT, CoverAdjuster, FIT_HINT } from "@/components/website/CoverAdjuster";
 import { coverImageStyle } from "@/modules/website/cover";
 import { failure, fakeApi, json, site } from "./helpers";
 
@@ -267,7 +267,13 @@ describe("reset, cancel and save", () => {
       {
         method: "PATCH",
         url: "/api/wedding/website/cover",
-        body: { fileId: FILE_ID, coverFocusX: 52, coverFocusY: 35, coverZoom: 1.1 },
+        body: {
+          fileId: FILE_ID,
+          coverFocusX: 52,
+          coverFocusY: 35,
+          coverZoom: 1.1,
+          coverFit: "fill",
+        },
       },
     ]);
   });
@@ -317,5 +323,162 @@ describe("repeated announcements", () => {
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(live.textContent).not.toBe(first), { timeout: 3000 });
     expect(live.textContent!.replace("\u200b", "")).toBe("Focus moved.");
+  });
+});
+
+describe("showing the whole photo (fit)", () => {
+  const radio = (name: string) => screen.getByRole("radio", { name });
+  const photoOf = (frame: HTMLElement) => frame.querySelector("[data-cover-photo]") as HTMLElement;
+  const live = () => screen.getByRole("status", { hidden: true });
+
+  it("has a labelled two-option radio group, Fill the frame first and chosen", () => {
+    open();
+    const group = screen.getByRole("radiogroup", { name: "How the photo is shown" });
+    const options = within(group).getAllByRole("radio");
+    expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
+      "Fill the frame",
+      "Fit the whole photo",
+    ]);
+    expect(radio("Fill the frame")).toBeChecked();
+    expect(radio("Fit the whole photo")).not.toBeChecked();
+    expect(screen.getByText(ADJUST_HINT)).toBeInTheDocument();
+  });
+
+  it("opens in fit when the site is saved that way", () => {
+    open({ website: cover({ coverFit: "fit" }) });
+    expect(radio("Fit the whole photo")).toBeChecked();
+    expect(screen.getByText(FIT_HINT)).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("is reachable and changeable from the keyboard", async () => {
+    const user = userEvent.setup();
+    open();
+    radio("Fill the frame").focus();
+    await user.keyboard("{ArrowRight}");
+    expect(radio("Fit the whole photo")).toBeChecked();
+    expect(radio("Fit the whole photo")).toHaveFocus();
+    await user.keyboard("{ArrowLeft}");
+    expect(radio("Fill the frame")).toBeChecked();
+  });
+
+  it("shows the whole photo in both previews through the shared component", async () => {
+    const user = userEvent.setup();
+    open({ website: cover({ coverFocusX: 30, coverZoom: 2 }) });
+    await user.click(radio("Fit the whole photo"));
+    for (const frame of [frames().desktop, frames().phone]) {
+      expect(frame.querySelector("[data-cover-fit='fit']")).toBeTruthy();
+      expect(frame.querySelector("[data-cover-frame]")).toBeTruthy();
+      const img = photoOf(frame);
+      expect(img).toHaveAttribute("src", URL_);
+      expect(img).not.toHaveClass("object-cover");
+      expect(img).toHaveClass("object-scale-down");
+      expect(img.style.transform).toBe("");
+      expect(frame.querySelector("[data-cover-backdrop]")).toHaveAttribute("aria-hidden", "true");
+    }
+    expect(screen.getByText(FIT_HINT)).toBeInTheDocument();
+    expect(FIT_HINT).toBe("The whole photo is shown. The empty space is softly filled.");
+  });
+
+  it("turns off dragging, keys and zoom, and hides the zoom", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(radio("Fit the whole photo"));
+    for (const frame of Object.values(frames())) {
+      expect(frame).not.toHaveAttribute("tabindex");
+      expect(frame.style.touchAction).toBe("");
+      expect(frame).toHaveAccessibleName(/The whole photo is shown/);
+    }
+    measureBoth();
+    const { desktop } = frames();
+    fireEvent.pointerDown(desktop, { pointerId: 1, clientX: 100, clientY: 200 });
+    fireEvent.pointerMove(desktop, { pointerId: 1, clientX: 160, clientY: 100 });
+    fireEvent.pointerUp(desktop, { pointerId: 1 });
+    fireEvent.keyDown(desktop, { key: "ArrowRight" });
+    expect(live()).toHaveTextContent("Showing the whole photo");
+    const zoom = screen.getByLabelText("Zoom", { selector: "input", exact: true });
+    expect(zoom).toBeDisabled();
+    expect(zoom.closest("[hidden]")).not.toBeNull();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Zoom in" })).not.toBeInTheDocument();
+    // Back in fill nothing moved while it was off.
+    await user.click(radio("Fill the frame"));
+    expect(position(desktop)).toBe("50% 35%");
+  });
+
+  it("keeps the fill settings when switching to fit and back", async () => {
+    const user = userEvent.setup();
+    open({ website: cover({ coverFocusX: 20, coverFocusY: 70, coverZoom: 2 }) });
+    await user.click(radio("Fit the whole photo"));
+    await user.click(radio("Fill the frame"));
+    const img = photo(frames().desktop);
+    expect(img.style.objectPosition).toBe("20% 70%");
+    expect(img.style.transform).toBe("scale(2)");
+    expect(screen.getByLabelText("Zoom")).toHaveValue("2");
+    // Back where it started: nothing to save.
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("Save sends fit together with the kept fill numbers", async () => {
+    const saved = cover({ coverFit: "fit", coverFocusX: 20, coverFocusY: 70, coverZoom: 2 });
+    const api = fakeApi({ "PATCH /api/wedding/website/cover": () => json({ website: saved }) });
+    const user = userEvent.setup();
+    const { onSaved } = open({
+      website: cover({ coverFocusX: 20, coverFocusY: 70, coverZoom: 2 }),
+    });
+    await user.click(radio("Fit the whole photo"));
+    expect(saveButton()).toBeEnabled();
+    await user.click(saveButton());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+    expect(api.called("PATCH", "/api/wedding/website/cover")[0]!.body).toEqual({
+      fileId: FILE_ID,
+      coverFocusX: 20,
+      coverFocusY: 70,
+      coverZoom: 2,
+      coverFit: "fit",
+    });
+  });
+
+  it("announces each switch once, and never the same text twice in a row", async () => {
+    const user = userEvent.setup();
+    open();
+    await user.click(radio("Fit the whole photo"));
+    expect(live().textContent!.replace("\u200b", "")).toBe("Showing the whole photo");
+    const first = live().textContent;
+    await user.click(radio("Fill the frame"));
+    expect(live().textContent!.replace("\u200b", "")).toBe("Filling the frame");
+    expect(live().textContent).not.toBe(first);
+    await user.click(radio("Fit the whole photo"));
+    expect(live().textContent!.replace("\u200b", "")).toBe("Showing the whole photo");
+    // Clicking the option that is already chosen says nothing new.
+    const again = live().textContent;
+    await user.click(radio("Fit the whole photo"));
+    expect(live().textContent).toBe(again);
+  });
+
+  it("a pending drag message never replaces the mode message", async () => {
+    const user = userEvent.setup();
+    open();
+    frames().desktop.focus();
+    await user.keyboard("{ArrowRight}{ArrowRight}");
+    await user.click(radio("Fit the whole photo"));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(live().textContent!.replace("​", "")).toBe("Showing the whole photo");
+  });
+
+  it("Reset in fit announces only the mode change", async () => {
+    const user = userEvent.setup();
+    open({ website: cover({ coverFit: "fit", coverFocusX: 10, coverZoom: 2 }) });
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(live().textContent!.replace("​", "")).toBe("Filling the frame");
+  });
+
+  it("Reset goes back to fill with the default framing", async () => {
+    const user = userEvent.setup();
+    open({ website: cover({ coverFit: "fit", coverFocusX: 10, coverZoom: 2 }) });
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+    expect(radio("Fill the frame")).toBeChecked();
+    expect(position(frames().desktop)).toBe("50% 35%");
   });
 });

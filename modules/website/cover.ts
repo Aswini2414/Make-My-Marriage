@@ -6,6 +6,14 @@
 
 export type SiteFamily = "traditional" | "modern";
 
+/** `fill`: the photo fills the frame, framed by the three numbers. `fit`: the whole photo shows. */
+export const COVER_FITS = ["fill", "fit"] as const;
+export type CoverFit = (typeof COVER_FITS)[number];
+export const DEFAULT_FIT: CoverFit = "fill";
+
+/** Anything stored or sent that is not a known mode reads as the default. */
+export const storedFit = (value: unknown): CoverFit => (value === "fit" ? "fit" : DEFAULT_FIT);
+
 export type CoverFraming = {
   /** 0 to 100, across: the point of the photo that stays at the same place in the frame. */
   focusX: number;
@@ -170,3 +178,39 @@ export function nudgeFocus(f: CoverFraming, dx: number, dy: number): CoverFramin
 /** A new zoom, keeping the focus point. */
 export const withZoom = (f: CoverFraming, zoom: number): CoverFraming =>
   clampFraming({ ...f, zoom });
+
+/**
+ * Where the whole photo lies in "fit" mode: centred, scaled to lie inside the frame, and never
+ * enlarged past its own pixels (a small photo stays small).
+ */
+export function fitRect(frame: Size, image: Size): Rect {
+  const scale = Math.min(frame.width / image.width, frame.height / image.height, 1);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  return {
+    left: (frame.width - width) / 2,
+    top: (frame.height - height) / 2,
+    width,
+    height,
+  };
+}
+
+/** The photo's box for either mode (the framing is only used by `fill`). */
+export function coverGeometry(
+  fit: CoverFit,
+  frame: Size,
+  image: Size,
+  framing: Partial<CoverFraming> = {},
+): Rect {
+  return fit === "fit" ? fitRect(frame, image) : photoRect(frame, image, framing);
+}
+
+/** True when the whole photo lies inside the frame (a small tolerance for rounding). */
+export function insideFrame(frame: Size, rect: Rect, tolerance = 1e-6): boolean {
+  return (
+    rect.left >= -tolerance &&
+    rect.top >= -tolerance &&
+    rect.left + rect.width <= frame.width + tolerance &&
+    rect.top + rect.height <= frame.height + tolerance
+  );
+}

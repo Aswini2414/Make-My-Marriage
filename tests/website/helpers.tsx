@@ -26,6 +26,7 @@ export const site = (over: Partial<Website> = {}): Website => ({
   coverFocusX: 50,
   coverFocusY: 35,
   coverZoom: 1,
+  coverFit: "fill",
   liveLinks: EVENTS.map((e) => ({ ...e, youtubeLink: null, embedUrl: null })),
   ...over,
 });

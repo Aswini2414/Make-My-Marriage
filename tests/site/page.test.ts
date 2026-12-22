@@ -166,6 +166,7 @@ describe("the preview endpoint", () => {
       expect(Object.keys(body.wedding).sort()).toEqual(
         [
           "brideName",
+          "coverFit",
           "coverFocusX",
           "coverFocusY",
           "coverUrl",
@@ -212,6 +213,7 @@ describe("link preview and search engines", () => {
         coverFocusX: 50,
         coverFocusY: 35,
         coverZoom: 1,
+        coverFit: "fill" as const,
       },
       events: [],
     };

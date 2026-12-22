@@ -24,6 +24,7 @@ const site: PublicWebsite = {
     coverFocusX: 50,
     coverFocusY: 35,
     coverZoom: 1,
+    coverFit: "fill",
   },
   events: [
     {
@@ -82,5 +83,49 @@ describe.each(THEMES)("the %s public site", (theme) => {
     }
     // "Live now" badge and the play button: page-coloured text on a text-coloured fill.
     expect(contrast(p.page, p.text)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  const cover = (coverFit: "fill" | "fit"): PublicWebsite => ({
+    ...site,
+    wedding: { ...site.wedding, coverUrl: "/api/public/w/x/cover?v=1", coverFit },
+  });
+
+  it("draws the names in the theme's own text colour on its page colour when the whole photo shows", () => {
+    // In fit the hero text sits on the page, not the photo: text and muted on page, AA.
+    const { container } = render(<WeddingSite site={cover("fit")} theme={theme} />);
+    const frame = container.querySelector("[data-cover-frame]")!;
+    const names = screen.getByRole("heading", { level: 1 });
+    expect(frame.contains(names)).toBe(false);
+    // Nothing between the page colour and the names paints another colour.
+    for (let el: HTMLElement | null = names; el && el !== container; el = el.parentElement) {
+      expect(el.className, el.tagName).not.toMatch(/\bbg-\(--site-text\)/);
+    }
+    expect(contrast(p.text, p.page)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.muted, p.page)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.accentText, p.page)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("keeps the light-on-wash text of fill readable: a deep wash of the text colour", () => {
+    const { container } = render(<WeddingSite site={cover("fill")} theme={theme} />);
+    expect(container.querySelector("[data-cover-fit]")).toBeNull();
+    expect(contrast(p.page, p.text)).toBeGreaterThanOrEqual(4.5);
+    const wash = (hex: string, over: string, alpha: number) =>
+      "#" +
+      [1, 3, 5]
+        .map((i) =>
+          Math.round(
+            parseInt(hex.slice(i, i + 2), 16) * alpha +
+              parseInt(over.slice(i, i + 2), 16) * (1 - alpha),
+          )
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("");
+    // Only the traditional family puts text on the photo (the modern one keeps it beside). Light
+    // text over the text colour at 80% or more passes even over a pure white photo.
+    if (look.family === "traditional") {
+      expect(container.innerHTML).toContain("via-(--site-text)/80");
+      expect(contrast(p.page, wash(p.text, "#ffffff", 0.8))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });

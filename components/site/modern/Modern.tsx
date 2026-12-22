@@ -1,4 +1,4 @@
-import { framingFromFields } from "@/modules/website/cover";
+import { framingFromFields, storedFit } from "@/modules/website/cover";
 import type { PublicWebsite } from "@/modules/website/public";
 import { formatDate } from "@/lib/dates";
 import { ArrowDownwardIcon, NorthEastIcon } from "@/components/icons";
@@ -24,39 +24,58 @@ function Hero({ site, couple }: Props) {
   const { coverUrl, weddingDate, brideName, groomName } = site.wedding;
   // A very long word (16 letters, say) takes a smaller size rather than splitting.
   const longWord = `${brideName} ${groomName}`.split(" ").some((word) => word.length > 13);
+  const fit = storedFit(site.wedding.coverFit);
   const nameSize = longWord
     ? "text-3xl lg:text-[length:clamp(2rem,12cqw,3.5rem)]"
     : "text-4xl lg:text-[length:clamp(2.25rem,15cqw,4.5rem)]";
+  const text = (
+    <div
+      key="text"
+      className="site-fade flex flex-col gap-4 p-6 sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:justify-between lg:gap-8 lg:p-16"
+    >
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-[11px] font-semibold tracking-widest text-(--site-accent-text)">
+          {formatDate(weddingDate)}
+        </p>
+        <OliveBranch className="h-5 w-10 lg:hidden" />
+      </div>
+      {/* The names are sized from this column, so a long first name stays whole. */}
+      <div className="@container flex flex-col gap-6">
+        <OliveBranch className="hidden lg:block" />
+        <h1 className={`${headingClass} leading-[1.05] tracking-tight ${nameSize}`}>
+          {brideName} &amp;
+          <br className="hidden lg:inline" /> {groomName}
+        </h1>
+      </div>
+      {/* Holds the names in the middle of the column on desktop. */}
+      <span aria-hidden="true" className="hidden lg:block" />
+    </div>
+  );
+  const photo = (
+    <div
+      key="photo"
+      className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto"
+    >
+      {coverUrl ? (
+        <CoverPhoto
+          src={coverUrl}
+          couple={couple}
+          framing={framingFromFields(site.wedding)}
+          fit={fit}
+        />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center bg-(--site-panel) p-8">
+          <BanyanScene line className="w-full max-w-lg" />
+        </div>
+      )}
+    </div>
+  );
   return (
-    // Phone: date and names, photo, scroll cue. Desktop: names and cue left, photo right.
+    // Phone: date and names, photo, scroll cue; with the whole photo shown the photo comes first
+    // (in the markup too, so reading order matches). Desktop places the columns explicitly: names
+    // and cue left, photo right. The names are never on the photo.
     <header className="grid grid-cols-1 border-b border-(--site-rule) lg:min-h-[min(720px,92svh)] lg:grid-cols-12 lg:grid-rows-[1fr_auto]">
-      <div className="site-fade flex flex-col gap-4 p-6 sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:justify-between lg:gap-8 lg:p-16">
-        <div className="flex items-center justify-between gap-4">
-          <p className="text-[11px] font-semibold tracking-widest text-(--site-accent-text)">
-            {formatDate(weddingDate)}
-          </p>
-          <OliveBranch className="h-5 w-10 lg:hidden" />
-        </div>
-        {/* The names are sized from this column, so a long first name stays whole. */}
-        <div className="@container flex flex-col gap-6">
-          <OliveBranch className="hidden lg:block" />
-          <h1 className={`${headingClass} leading-[1.05] tracking-tight ${nameSize}`}>
-            {brideName} &amp;
-            <br className="hidden lg:inline" /> {groomName}
-          </h1>
-        </div>
-        {/* Holds the names in the middle of the column on desktop. */}
-        <span aria-hidden="true" className="hidden lg:block" />
-      </div>
-      <div className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto">
-        {coverUrl ? (
-          <CoverPhoto src={coverUrl} couple={couple} framing={framingFromFields(site.wedding)} />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center bg-(--site-panel) p-8">
-            <BanyanScene line className="w-full max-w-lg" />
-          </div>
-        )}
-      </div>
+      {fit === "fit" ? [photo, text] : [text, photo]}
       <ScrollCue className="flex w-fit items-center gap-2 px-6 py-4 text-(--site-muted) sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-2 lg:px-16 lg:pb-16">
         <ArrowDownwardIcon className="text-base" />
       </ScrollCue>

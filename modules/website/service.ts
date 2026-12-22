@@ -8,7 +8,14 @@ import { Event } from "@/modules/events/model";
 import { Wedding } from "@/modules/weddings/model";
 import { THEMES, toTheme } from "@/modules/weddings/schema";
 import { assertSlugUsable } from "@/modules/weddings/service";
-import { COVER_DEFAULTS, framingFields, storedFraming } from "./cover";
+import {
+  type CoverFit,
+  COVER_DEFAULTS,
+  DEFAULT_FIT,
+  framingFields,
+  storedFit,
+  storedFraming,
+} from "./cover";
 import type { CoverFramingInput, UpdateWebsiteInput } from "./schema";
 import { embedUrlFor } from "./youtube";
 
@@ -33,6 +40,7 @@ export type WebsiteView = {
   coverFocusX: number;
   coverFocusY: number;
   coverZoom: number;
+  coverFit: CoverFit;
   liveLinks: (LiveLinkView & { name: string; date: string; time: string })[];
 };
 
@@ -45,7 +53,7 @@ export async function getWebsite(weddingId: string): Promise<WebsiteView> {
   const [wedding, events] = await Promise.all([
     Wedding.findById(wid)
       .select(
-        "slug theme websitePublished galleryEnabled coverFileId coverFocusX coverFocusY coverZoom",
+        "slug theme websitePublished galleryEnabled coverFileId coverFocusX coverFocusY coverZoom coverFit",
       )
       .lean(),
     Event.find({ weddingId: wid })
@@ -65,6 +73,7 @@ export async function getWebsite(weddingId: string): Promise<WebsiteView> {
     galleryEnabled: wedding.galleryEnabled,
     coverFileId: wedding.coverFileId ? String(wedding.coverFileId) : null,
     ...framingFields(storedFraming(wedding)),
+    coverFit: storedFit(wedding.coverFit),
     liveLinks: events.map((e) => ({
       eventId: String(e._id),
       name: e.name,
@@ -147,6 +156,7 @@ export async function setCover(weddingId: string, fileId: string): Promise<Websi
           coverFocusX: COVER_DEFAULTS.focusX,
           coverFocusY: COVER_DEFAULTS.focusY,
           coverZoom: COVER_DEFAULTS.zoom,
+          coverFit: DEFAULT_FIT,
         },
       },
       { session },
@@ -169,10 +179,10 @@ export async function setCoverFraming(
   input: CoverFramingInput,
 ): Promise<WebsiteView> {
   await connectDb();
-  const { fileId, coverFocusX, coverFocusY, coverZoom } = input;
+  const { fileId, coverFocusX, coverFocusY, coverZoom, coverFit } = input;
   const found = await Wedding.updateOne(
     { _id: toObjectId(weddingId), coverFileId: toObjectId(fileId) },
-    { $set: { coverFocusX, coverFocusY, coverZoom } },
+    { $set: { coverFocusX, coverFocusY, coverZoom, ...(coverFit && { coverFit }) } },
   );
   if (!found.matchedCount) {
     throw new ApiError("VALIDATION_FAILED", COVER_FRAMING_MESSAGE, {
@@ -195,7 +205,7 @@ export async function removeCover(weddingId: string): Promise<WebsiteView> {
     replaced = wedding.coverFileId as ReturnType<typeof toObjectId>;
     await Wedding.updateOne(
       { _id: wid },
-      { $unset: { coverFileId: 1, coverFocusX: 1, coverFocusY: 1, coverZoom: 1 } },
+      { $unset: { coverFileId: 1, coverFocusX: 1, coverFocusY: 1, coverZoom: 1, coverFit: 1 } },
       { session },
     );
     await releaseFile(wid, replaced, session);
