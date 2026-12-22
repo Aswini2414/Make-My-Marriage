@@ -20,9 +20,8 @@ type Props = {
  *
  * Fill: never leaves an empty edge at any focus point or zoom.
  * Fit: the whole photo, centred, never larger than the frame or its own pixels (`fitRect` in
- * modules/website/cover.ts gives the same box), with a thin soft edge, over a blurred, dimmed
- * copy of itself. The copy
- * is decorative and uses the identical address, so the browser fetches the photo once.
+ * modules/website/cover.ts gives the same box). Nothing is drawn behind it: the frame's own
+ * colour shows, and the hero's layout (components/site/FitHero.tsx) decides the frame.
  */
 export function CoverImage({
   src,
@@ -37,54 +36,36 @@ export function CoverImage({
     ? (e: React.SyntheticEvent<HTMLImageElement>) =>
         onSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })
     : undefined;
+  // A photo already in the cache can finish loading before React attaches `onLoad`.
+  const handleRef = onSize
+    ? (img: HTMLImageElement | null) => {
+        if (img?.complete && img.naturalWidth) {
+          onSize({ width: img.naturalWidth, height: img.naturalHeight });
+        }
+      }
+    : undefined;
   const priorityProps = priority ? { fetchPriority: "high" as const } : {};
 
   if (fit === "fit") {
     return (
-      <div
-        className="absolute inset-0 isolate overflow-hidden"
-        data-cover-frame
-        data-cover-fit="fit"
-      >
-        {/* The photo comes first in the markup, so the browser asks for it (at high priority)
-            before the decorative copy below, which then reuses that request. Stacking order is set
-            with z-index: copy, wash, photo. */}
-        <div className="absolute inset-0 z-20">
-          {/* Served by our own cover route, or a signed link: nothing for next/image to do.
-              The image's box is always the whole frame (so nothing moves when it loads) and
-              `scale-down` draws the photo inside it, centred, never larger than its own pixels. */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={src}
-            alt={alt}
-            width={1600}
-            height={1067}
-            referrerPolicy="no-referrer"
-            draggable={false}
-            {...priorityProps}
-            onError={onError}
-            onLoad={handleLoad}
-            data-cover-photo
-            className="size-full object-scale-down [filter:drop-shadow(0_0_1px_var(--site-rule,var(--color-border)))_drop-shadow(0_2px_10px_color-mix(in_srgb,var(--color-ink)_18%,transparent))] select-none"
-          />
-        </div>
-        {/* The soft background: the same photo, covering the frame, blurred and scaled past the
-            edges so no blurred edge shows. Hidden from assistive technology. */}
+      <div className="absolute inset-0" data-cover-frame data-cover-fit="fit">
+        {/* Served by our own cover route, or a signed link: nothing for next/image to do.
+            The box is the whole frame (so nothing moves when it loads) and `scale-down` draws the
+            photo inside it, centred, never larger than its own pixels. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          ref={handleRef}
           src={src}
-          alt=""
-          aria-hidden="true"
+          alt={alt}
           width={1600}
           height={1067}
           referrerPolicy="no-referrer"
           draggable={false}
-          data-cover-backdrop
-          className="absolute inset-0 z-0 size-full scale-125 object-cover blur-[24px] select-none"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 z-10 bg-[color-mix(in_srgb,var(--site-page,var(--color-ivory))_35%,transparent)]"
+          {...priorityProps}
+          onError={onError}
+          onLoad={handleLoad}
+          data-cover-photo
+          className="size-full object-scale-down select-none"
         />
       </div>
     );

@@ -1,7 +1,9 @@
 import { framingFromFields, storedFit } from "@/modules/website/cover";
+import type { ThemeLook } from "@/modules/website/themes";
 import type { PublicWebsite } from "@/modules/website/public";
 import { formatDate } from "@/lib/dates";
 import { KeyboardArrowDownIcon, LocationOnIcon, SpaIcon } from "@/components/icons";
+import { FitHero } from "../FitHero";
 import { BanyanScene } from "../art/BanyanScene";
 import { Garland, JasmineSprig, LotusDivider } from "../art/Ornaments";
 import {
@@ -18,7 +20,12 @@ import {
 // The traditional family (Kalyanam, Jasmine): a full photo with a garland and a gold frame,
 // bordered event cards.
 
-type Props = { site: PublicWebsite; couple: string; garland: "marigold" | "jasmine" };
+type Props = {
+  site: PublicWebsite;
+  couple: string;
+  garland: "marigold" | "jasmine";
+  look: ThemeLook;
+};
 
 const chevron = <KeyboardArrowDownIcon className="text-xl" />;
 
@@ -32,7 +39,7 @@ const emblem = (
   </span>
 );
 
-function Hero({ site, couple, garland }: Props) {
+function Hero({ site, couple, garland, look }: Props) {
   const { coverUrl, weddingDate } = site.wedding;
   const date = formatDate(weddingDate);
   if (!coverUrl) {
@@ -52,28 +59,13 @@ function Hero({ site, couple, garland }: Props) {
     );
   }
   if (storedFit(site.wedding.coverFit) === "fit") {
-    // The whole photo, with nothing on it: the names and date sit below it on the page colour.
+    // The whole photo, with nothing on it: the names and date sit beside or below it.
     return (
       <header className="relative flex flex-col bg-(--site-page) text-(--site-text)">
         <div className="w-screen max-w-full">
           <Garland kind={garland} />
         </div>
-        <div className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:max-h-[max(80svh,560px)]">
-          <CoverPhoto
-            src={coverUrl}
-            couple={couple}
-            framing={framingFromFields(site.wedding)}
-            fit="fit"
-          />
-        </div>
-        <div className="site-fade relative flex flex-col items-center px-8 pt-12 pb-14 text-center">
-          {emblem}
-          <h1 className={`${headingClass} text-5xl sm:text-7xl`}>{couple}</h1>
-          <p className="mt-4 text-lg text-(--site-muted)">{date}</p>
-          <ScrollCue className="mt-10 flex flex-col items-center gap-1 text-(--site-muted)">
-            {chevron}
-          </ScrollCue>
-        </div>
+        <FitHero src={coverUrl} couple={couple} date={date} look={look} />
       </header>
     );
   }
@@ -98,7 +90,7 @@ function Hero({ site, couple, garland }: Props) {
   );
 }
 
-function Events({ site, couple }: Omit<Props, "garland">) {
+function Events({ site, couple }: Pick<Props, "site" | "couple">) {
   if (site.events.length === 0) return null;
   return (
     <section
@@ -144,10 +136,10 @@ function Events({ site, couple }: Omit<Props, "garland">) {
   );
 }
 
-export function Traditional({ site, couple, garland }: Props) {
+export function Traditional({ site, couple, garland, look }: Props) {
   return (
     <>
-      <Hero site={site} couple={couple} garland={garland} />
+      <Hero site={site} couple={couple} garland={garland} look={look} />
       <main>
         <section
           id="welcome"

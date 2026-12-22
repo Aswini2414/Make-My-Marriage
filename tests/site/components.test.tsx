@@ -121,7 +121,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
     const COVER = "/api/public/w/x/cover?v=1";
     const fitSite = () => site({ coverUrl: COVER, coverFit: "fit" });
 
-    it("draws the whole photo through the shared CoverImage, with a soft copy behind it", () => {
+    it("draws the whole photo with one image and no blur, whatever the theme", () => {
       const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
       const photo = screen.getByRole("img", { name: "Radha & Krishna" });
       expect(photo).toHaveAttribute("src", COVER);
@@ -130,23 +130,38 @@ describe.each(THEMES)("the %s theme", (theme) => {
       // inside it, centred and never enlarged.
       expect(photo).toHaveClass("size-full", "object-scale-down");
       expect(photo.style.transform).toBe("");
-      const frame = photo.closest("[data-cover-frame]")!;
-      expect(frame).toHaveAttribute("data-cover-fit", "fit");
-      // The decorative copy: hidden from assistive technology, no alt text, the same address
-      // (so one request), cover-fitted, blurred, and without the high priority.
-      const backdrop = container.querySelector("[data-cover-backdrop]")!;
-      expect(backdrop).toHaveAttribute("aria-hidden", "true");
-      expect(backdrop).toHaveAttribute("alt", "");
-      expect(backdrop).toHaveAttribute("src", COVER);
-      expect(backdrop).toHaveClass("object-cover", "blur-[24px]", "scale-125");
-      expect(backdrop).not.toHaveAttribute("fetchpriority");
-      // Only the photo itself is the high priority image and has the explicit size.
+      expect(photo.closest("[data-cover-frame]")).toHaveAttribute("data-cover-fit", "fit");
+      // No blur layer, no scaled copy, no wash: the one photo is the only image on the page.
+      expect(container.querySelector("[data-cover-backdrop]")).toBeNull();
+      expect(container.innerHTML).not.toMatch(/blur|scale-125|backdrop/);
+      expect(container.querySelectorAll("img")).toHaveLength(1);
+      expect(container.querySelectorAll(`[src="${COVER}"]`)).toHaveLength(1);
+      // The hero image keeps its loading priority and explicit size.
       expect(photo).toHaveAttribute("fetchpriority", "high");
       expect(photo).toHaveAttribute("width", "1600");
       expect(photo).toHaveAttribute("height", "1067");
       expect(container.querySelectorAll("img[fetchpriority]")).toHaveLength(1);
-      // Exactly one image the screen reader can find.
       expect(screen.getAllByRole("img")).toHaveLength(1);
+    });
+
+    it("puts the photo on the theme's side, in the theme's frame, with a hidden illustration", () => {
+      const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
+      const hero = container.querySelector("[data-fit-hero]")!;
+      const modern = ["studio", "blush"].includes(theme);
+      expect(hero).toHaveAttribute("data-side", modern ? "right" : "left");
+      const frame = hero.querySelector("[data-fit-frame]")!;
+      if (modern) {
+        expect(frame.className).toContain("border-(--site-rule)");
+        expect(frame.className).not.toContain("border-(--site-accent)");
+      } else {
+        expect(frame.className).toContain("border-(--site-accent)");
+        expect(frame.className).toContain("@3xl:p-2");
+      }
+      // On the right the card is placed second; on the left it keeps its place.
+      expect(frame.className.includes("@3xl:order-2")).toBe(false); // layout unknown: not split yet
+      // The illustration is decorative.
+      const art = hero.querySelector("[data-fit-text] svg, [data-fit-text] span[aria-hidden]")!;
+      expect(art.closest("[aria-hidden='true']") ?? art).toHaveAttribute("aria-hidden", "true");
     });
 
     it("never puts the names or the date on the photo", () => {
@@ -155,9 +170,11 @@ describe.each(THEMES)("the %s theme", (theme) => {
       const names = screen.getByRole("heading", { level: 1 });
       expect(frame.contains(names)).toBe(false);
       expect(frame.contains(screen.getByText("14 February 2027"))).toBe(false);
-      // Nothing is laid over the photo's block: no wash, no gold frame, only the photo.
+      // Nothing is laid over the photo's block: only the photo.
       expect([...frame.parentElement!.children]).toEqual([frame]);
-      expect(frame.parentElement!.contains(names)).toBe(false);
+      const card = frame.closest("[data-fit-frame]")!;
+      expect(card.contains(names)).toBe(false);
+      expect(card.contains(screen.getByText("14 February 2027"))).toBe(false);
       // Reading order matches the look: the photo comes before the names in the markup too.
       expect(frame.compareDocumentPosition(names) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });

@@ -43,6 +43,10 @@ export type ThemeLook = {
   /** A CSS font-family stack, made from `font`. The font files are loaded by the page. */
   headingFont: string;
   headingStyle: "normal" | "italic";
+  /** Which side of the split hero (a portrait photo on a computer) the photo card is on. */
+  photoSide: "left" | "right";
+  /** The photo's frame: a thin antique-gold border with a small inner margin, or a hairline. */
+  frame: "gold" | "hairline";
 };
 
 export type HeadingFont = "cormorant" | "newsreader";
@@ -72,6 +76,8 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     garland: "marigold",
     headingFont: STACKS.cormorant,
     headingStyle: "normal",
+    photoSide: "left",
+    frame: "gold",
   },
   jasmine: {
     label: "Jasmine",
@@ -92,6 +98,8 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     garland: "jasmine",
     headingFont: STACKS.cormorant,
     headingStyle: "normal",
+    photoSide: "left",
+    frame: "gold",
   },
   studio: {
     label: "Studio",
@@ -111,6 +119,8 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     font: "newsreader",
     headingFont: STACKS.newsreader,
     headingStyle: "normal",
+    photoSide: "right",
+    frame: "hairline",
   },
   blush: {
     label: "Blush",
@@ -130,6 +140,8 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     font: "newsreader",
     headingFont: STACKS.newsreader,
     headingStyle: "italic",
+    photoSide: "right",
+    frame: "hairline",
   },
 };
 

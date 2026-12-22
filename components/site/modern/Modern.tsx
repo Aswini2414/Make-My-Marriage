@@ -1,8 +1,10 @@
 import { framingFromFields, storedFit } from "@/modules/website/cover";
+import type { ThemeLook } from "@/modules/website/themes";
 import type { PublicWebsite } from "@/modules/website/public";
 import { formatDate } from "@/lib/dates";
 import { ArrowDownwardIcon, NorthEastIcon } from "@/components/icons";
 import { BanyanScene } from "../art/BanyanScene";
+import { FitHero } from "../FitHero";
 import { OliveBranch, SingleLeaf } from "../art/Ornaments";
 import {
   CoverPhoto,
@@ -18,21 +20,25 @@ import {
 // The modern family (Studio, Blush): an editorial split hero with line drawings, events as
 // divided rows.
 
-type Props = { site: PublicWebsite; couple: string };
+type Props = { site: PublicWebsite; couple: string; look: ThemeLook };
 
-function Hero({ site, couple }: Props) {
+function Hero({ site, couple, look }: Props) {
   const { coverUrl, weddingDate, brideName, groomName } = site.wedding;
   // A very long word (16 letters, say) takes a smaller size rather than splitting.
   const longWord = `${brideName} ${groomName}`.split(" ").some((word) => word.length > 13);
-  const fit = storedFit(site.wedding.coverFit);
   const nameSize = longWord
     ? "text-3xl lg:text-[length:clamp(2rem,12cqw,3.5rem)]"
     : "text-4xl lg:text-[length:clamp(2.25rem,15cqw,4.5rem)]";
+  if (coverUrl && storedFit(site.wedding.coverFit) === "fit") {
+    // The whole photo, laid out by FitHero; the names are never on it.
+    return (
+      <header className="border-b border-(--site-rule)">
+        <FitHero src={coverUrl} couple={couple} date={formatDate(weddingDate)} look={look} />
+      </header>
+    );
+  }
   const text = (
-    <div
-      key="text"
-      className="site-fade flex flex-col gap-4 p-6 sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:justify-between lg:gap-8 lg:p-16"
-    >
+    <div className="site-fade flex flex-col gap-4 p-6 sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-1 lg:justify-between lg:gap-8 lg:p-16">
       <div className="flex items-center justify-between gap-4">
         <p className="text-[11px] font-semibold tracking-widest text-(--site-accent-text)">
           {formatDate(weddingDate)}
@@ -52,17 +58,9 @@ function Hero({ site, couple }: Props) {
     </div>
   );
   const photo = (
-    <div
-      key="photo"
-      className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto"
-    >
+    <div className="relative aspect-(--cover-phone) sm:aspect-(--cover-desktop) lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1 lg:aspect-auto">
       {coverUrl ? (
-        <CoverPhoto
-          src={coverUrl}
-          couple={couple}
-          framing={framingFromFields(site.wedding)}
-          fit={fit}
-        />
+        <CoverPhoto src={coverUrl} couple={couple} framing={framingFromFields(site.wedding)} />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center bg-(--site-panel) p-8">
           <BanyanScene line className="w-full max-w-lg" />
@@ -71,11 +69,11 @@ function Hero({ site, couple }: Props) {
     </div>
   );
   return (
-    // Phone: date and names, photo, scroll cue; with the whole photo shown the photo comes first
-    // (in the markup too, so reading order matches). Desktop places the columns explicitly: names
-    // and cue left, photo right. The names are never on the photo.
+    // Phone: date and names, photo, scroll cue. Desktop places the columns explicitly: names and
+    // cue left, photo right. The names are never on the photo.
     <header className="grid grid-cols-1 border-b border-(--site-rule) lg:min-h-[min(720px,92svh)] lg:grid-cols-12 lg:grid-rows-[1fr_auto]">
-      {fit === "fit" ? [photo, text] : [text, photo]}
+      {text}
+      {photo}
       <ScrollCue className="flex w-fit items-center gap-2 px-6 py-4 text-(--site-muted) sm:px-12 lg:col-span-5 lg:col-start-1 lg:row-start-2 lg:px-16 lg:pb-16">
         <ArrowDownwardIcon className="text-base" />
       </ScrollCue>
@@ -83,7 +81,7 @@ function Hero({ site, couple }: Props) {
   );
 }
 
-function Events({ site, couple }: Props) {
+function Events({ site, couple }: Pick<Props, "site" | "couple">) {
   if (site.events.length === 0) return null;
   return (
     <section
@@ -128,10 +126,10 @@ function Events({ site, couple }: Props) {
   );
 }
 
-export function Modern({ site, couple }: Props) {
+export function Modern({ site, couple, look }: Props) {
   return (
     <>
-      <Hero site={site} couple={couple} />
+      <Hero site={site} couple={couple} look={look} />
       <main>
         <section
           id="welcome"

@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 22, 2026 (Phase 7, step 7F: show the whole cover photo) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
+**Last updated:** Dec 22, 2026 (Phase 7, step 7G: whole photo without blur) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -16,13 +16,25 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | ✅ Done (5A–5D) |
 | 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
-| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C, 7E, 7F); done once checked in the browser |
+| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C, 7E, 7F, 7G); done once checked in the browser |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
 **Next up:** check the cover photo (Fill and Fit) and `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 7, step 7G: the whole photo by layout, no blur
+
+- The blurred background of 7F is gone (the backdrop copy, its wash and the drop shadow). "Fit the whole photo" now shows the photo by **layout**: nothing is cropped, nothing is blurred and there is still one image request. `coverFit` is unchanged (`fill` or `fit`); no schema or API change; Fill is untouched.
+- **One shared module**, `modules/website/coverLayout.ts`, holds every number and the maths for the public hero and both adjuster previews: split below 1.15 (width over height), the computer frame clamped to 1.15:1 to 2.4:1, the phone frame never taller than 4:5, at most 80% of the window height, the tablet width, the preview page sizes. `heroLayout()`, `heroGeometry()` (the frame and the photo's box, never larger than its own pixels) and the CSS helpers come from there. Themes gained two tokens in `themes.ts`: `photoSide` (left for Kalyanam and Jasmine, right for Studio and Blush) and `frame` (thin antique-gold border with an inner margin, or a hairline).
+- **`components/site/FitHero.tsx`** is the one Fit hero. Computer, portrait or square photo: a framed card (own shape, rounded, soft shadow) beside the names, date and the theme's illustration. Computer, landscape: a frame between 1.15:1 and 2.4:1 across the page with the names below it. Phone: the photo full width (own shape, at most 4:5) with the names below. A photo that does not match its frame sits centred in it on the theme's colour. Names and date are never on the photo (text colours are the 7C pairs, AA on the page colour). The page's own width decides phone or computer (container queries), so no script is needed for that.
+- **The photo's size is not stored, so the browser reads it when the image loads** (also for a cached image). Until then the hero is held back (`fit-pending`, shown by itself after 1.5 s even without scripts or if the photo fails) so nothing visible jumps.
+- **Adjuster**: in Fit each preview is the real hero drawn at a computer (1200 px) or phone (390 px) width and scaled down (`ScaledViewport`), so it matches what guests see and flips between split and clamped from the photo's real shape. The helper text is "The whole photo is shown, with no empty bars." `CoverImage` in Fit is now one plain `<img>` (the Cover card thumbnail and the mini preview use it).
+- No city is stored, so the hero shows names and date only. The "botanical illustration" is the theme's existing SVG (marigold ring, jasmine sprig, olive branch).
+- Tests: `coverLayout` for portrait, tall, square, landscape, panorama, very tall and tiny photos at computer and phone widths (the photo's box inside its frame, centred, never enlarged, 80% window cap, the 1.15, 2.4 and 4:5 boundaries), theme sides and frames, the rendered hero in all four themes (no blur layer, one image, names outside the photo, side flips by theme, hidden illustration), the adjuster previews use the same hero.
+- Checked in a production build in a real browser (throwaway database, photo requests answered by the test): 6 photos (tall, wide, square, tiny, panorama, very tall, each with a red border) x 4 themes x 360, 768, 1024, 1440 px: the red border is painted at exactly the expected size, centred and fully visible, names never overlap the photo, no sideways scroll, the card is on the theme's side, the frame is at most 80% of the window on computers; the adjuster's two previews show the split and clamped layouts; no console errors. Layout shift with a slow image is small (0 to 0.11; the hero's height changes once when the size arrives) but not zero. Not checked: a real upload to storage and real devices.
+- Phase 7 is done once you have checked the site in the browser.
 
 ### Phase 7, step 7F: show the whole cover photo ("Fit")
 
@@ -33,7 +45,7 @@ This file tracks how far the build has got. It is a progress log, not a design d
 - Tests: `fitRect` for tall, very tall, wide, panorama, square and tiny photos in all four frame shapes (inside the frame, centred, never enlarged), fill unchanged, API validation/defaults/reset/clear/payloads, the dialog (radio group, keyboard, drag and zoom off, fill values kept, save payload, announcements), the hero for all four themes (names outside the photo frame, decorative copy, one priority image) and contrast for both modes. Full suite 1468 passed; typecheck and lint clean.
 - Checked in a production build in a real browser (throwaway database, photo requests answered by the test, no real storage): a tall, a wide, a square and a tiny photo (with a red border to show any cropping) in Fit, in all four themes at 1440 and 360 px: the photo's box inside the frame every time, names never overlapping it, one image request. Fill still draws as before. Not checked: the real upload to storage.
 - **Found and fixed while testing thoroughly:** (1) in Fit the photo started as a tiny box and jumped to full size when it loaded, which counted as layout shift (CLS up to 0.18); the image's box is now the whole frame, drawn with `object-fit: scale-down` (never enlarged), CLS is 0, and the thin edge is a soft drop shadow instead of a border (no rounded corners). (2) The mode control's labels wrapped onto two lines at 360 px; they are single-line now (checked at 320 px). (3) One very long name widened the Website page at 320 px (the older "What guests see" card); its values now wrap. Also checked over HTTP: bad or missing `coverFit`, a wrong or foreign `fileId`, a foreign Origin, no session, a Manager, replace and delete resets, the public payload; in the browser: Escape and Cancel save nothing, Reset, reload opens in the saved mode, 4 photo shapes x 4 themes x 8 widths (painted pixels match the expected box exactly), rendered contrast, one image request, slow image, long names, no console errors.
-- **Not committed yet.** Phase 7 is done once you have checked the site in the browser.
+- 7G replaced the blurred background with layouts (see above); the rest of 7F stands.
 
 ### Phase 7, step 7E: adjust the cover photo
 
@@ -546,6 +558,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 | Date | Decision |
 | --- | --- |
 | Dec 17, 2026 | **Cover photo framing (7E).** (1) The photo is never cropped; only a focus point and zoom are stored. (2) Previews use each theme family's own frame shapes (Traditional 16:9 and 9:19, Modern 7:6 and 1:1), shared with the heroes, because the four themes' heroes are not one shape. (3) Arrow keys move the view (the focus point), so the photo shifts the other way. (4) `PATCH cover` must name the current `fileId`. |
+| Dec 22, 2026 | **Whole photo without blur (7G).** (1) The blur is removed: the whole photo is shown by layout (split card, clamped frame, phone stack), from one shared module used by the hero and both previews. (2) The photo's size is read in the browser when it loads (no schema change); the hero waits for it, up to 1.5 s. (3) Names and date only (no city is stored). (4) Previews in Fit are scaled copies of the real hero. (5) Theme tokens `photoSide` and `frame`. |
 | Dec 22, 2026 | **Whole-photo mode (7F).** (1) `coverFit` is optional in the cover PATCH (an older cached client still saves), with the three numbers always sent, so switching modes never loses the fill settings. (2) A small photo is never enlarged in Fit. (3) The soft background is a second `<img>` with the same address (one download), not a CSS background. (4) Modern desktop keeps its split in Fit, since its names are already beside the photo. (5) The Traditional Fill wash is 80% (was 70%) to pass AA. |
 | Dec 17, 2026 | **Blush theme fix.** Blush's palette changes (deep sage text, peach panel and rules, italic headings); an unknown theme key is an error outside production; the Website page explains a disabled Save button. |
 | Dec 15, 2026 | **Public wedding website (7C).** (1) The hero and link preview show the date only: no city is stored. (2) Jasmine headings are Cormorant Garamond; Studio and Blush are Newsreader, without capitals (replaces the 7B choices). (3) Each theme has darker `accentText` and `muted` colours so text passes AA; the design's gold and sage stay for rules and ornaments. (4) The "Live now" badge (PRD) is shown. (5) The only client component is the live-stream play button. (6) Gallery on shows a heading and "Photos are coming soon." (7) Adding the website link to invitation emails is left as a separate change. |

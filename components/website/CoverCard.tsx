@@ -219,6 +219,7 @@ export function CoverCard({ website, couple, coverUrl, onSaved }: Props) {
           website={website}
           coverUrl={coverUrl}
           couple={`${couple.brideName} & ${couple.groomName}`}
+          date={couple.weddingDate}
           fresh={adjusting === "fresh"}
           onClose={() => setAdjusting(undefined)}
           onSaved={onSaved}

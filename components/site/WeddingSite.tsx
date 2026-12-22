@@ -1,16 +1,10 @@
 import Link from "next/link";
-import type { CSSProperties } from "react";
 import type { PublicWebsite } from "@/modules/website/public";
-import {
-  FLOWER_COLOURS,
-  type HeadingFont,
-  lookFor,
-  type ThemeLook,
-} from "@/modules/website/themes";
+import { type HeadingFont, lookFor } from "@/modules/website/themes";
 import type { Theme } from "@/modules/weddings/schema";
-import { coverFrameVars } from "@/modules/website/cover";
 import { cormorant, newsreader } from "./fonts";
 import { Modern } from "./modern/Modern";
+import { themeStyle } from "./themeStyle";
 import { Traditional } from "./traditional/Traditional";
 
 /** "Radha & Krishna": the bride's name first, everywhere on the site. */
@@ -21,26 +15,6 @@ const FONT_CLASS: Record<HeadingFont, string> = {
   cormorant: cormorant.variable,
   newsreader: newsreader.variable,
 };
-
-function themeStyle(look: ThemeLook): CSSProperties {
-  const { palette, headingFont, headingStyle } = look;
-  return {
-    "--site-page": palette.page,
-    "--site-text": palette.text,
-    "--site-accent": palette.accent,
-    "--site-secondary": palette.secondary,
-    "--site-soft": palette.soft,
-    "--site-accent-text": palette.accentText,
-    "--site-muted": palette.muted,
-    "--site-panel": palette.panel,
-    "--site-rule": palette.rule,
-    "--site-heading": headingFont,
-    "--site-marigold": FLOWER_COLOURS.marigold,
-    "--site-jasmine": FLOWER_COLOURS.jasmine,
-    ...coverFrameVars(look.family),
-    fontStyle: headingStyle,
-  } as CSSProperties;
-}
 
 type Props = {
   site: PublicWebsite;
@@ -69,9 +43,9 @@ export function WeddingSite({ site, theme, preview = false }: Props) {
         </p>
       )}
       {modern ? (
-        <Modern site={site} couple={couple} />
+        <Modern site={site} couple={couple} look={look} />
       ) : (
-        <Traditional site={site} couple={couple} garland={look.garland ?? "marigold"} />
+        <Traditional site={site} couple={couple} garland={look.garland ?? "marigold"} look={look} />
       )}
       <footer
         className={`mt-auto border-t px-6 py-8 text-center text-xs text-(--site-muted) md:py-12 ${

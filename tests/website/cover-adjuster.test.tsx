@@ -374,10 +374,12 @@ describe("showing the whole photo (fit)", () => {
       expect(img).not.toHaveClass("object-cover");
       expect(img).toHaveClass("object-scale-down");
       expect(img.style.transform).toBe("");
-      expect(frame.querySelector("[data-cover-backdrop]")).toHaveAttribute("aria-hidden", "true");
+      expect(frame.querySelector("[data-cover-backdrop]")).toBeNull();
+      expect(frame.querySelector("[data-fit-hero]")).toBeTruthy();
+      expect(frame.innerHTML).not.toMatch(/blur|scale-125/);
     }
     expect(screen.getByText(FIT_HINT)).toBeInTheDocument();
-    expect(FIT_HINT).toBe("The whole photo is shown. The empty space is softly filled.");
+    expect(FIT_HINT).toBe("The whole photo is shown, with no empty bars.");
   });
 
   it("turns off dragging, keys and zoom, and hides the zoom", async () => {

@@ -5,8 +5,12 @@ import { Button } from "@/components/Button";
 import { FormBanner } from "@/components/form/FormBanner";
 import { AddIcon, RemoveIcon } from "@/components/icons";
 import { CoverImage } from "@/components/site/CoverImage";
+import { FitHero } from "@/components/site/FitHero";
+import { themeStyle } from "@/components/site/themeStyle";
+import { useImageSize } from "@/components/site/useImageSize";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
+import { formatDate } from "@/lib/dates";
 import { patchJson } from "@/lib/api-client";
 import {
   COVER_FRAMES,
@@ -17,7 +21,9 @@ import {
   ZOOM_MAX,
   ZOOM_MIN,
 } from "@/modules/website/cover";
-import { lookFor } from "@/modules/website/themes";
+import { PREVIEW_VIEWPORT, type Viewport } from "@/modules/website/coverLayout";
+import { lookFor, type ThemeLook } from "@/modules/website/themes";
+import { ScaledViewport } from "./ScaledViewport";
 import {
   type CoverAdjuster as Adjuster,
   useCoverAdjuster,
@@ -30,7 +36,7 @@ type Size = { width: number; height: number };
 
 export const ADJUST_HINT =
   "Drag to choose what guests see. Faces usually look best in the upper half of the frame.";
-export const FIT_HINT = "The whole photo is shown. The empty space is softly filled.";
+export const FIT_HINT = "The whole photo is shown, with no empty bars.";
 
 const MODES: { value: CoverFit; label: string }[] = [
   { value: "fill", label: "Fill the frame" },
@@ -42,6 +48,8 @@ type Props = {
   /** A short-lived signed link to the saved photo, or undefined while it is being fetched. */
   coverUrl?: string;
   couple: string;
+  /** The wedding date (YYYY-MM-DD), shown under the names in the whole-photo previews. */
+  date?: string;
   /** Opened right after choosing a photo: the photo is already saved with the default framing. */
   fresh?: boolean;
   onClose: () => void;
@@ -60,6 +68,10 @@ function Frame({
   onSize,
   onError,
   vars,
+  viewport,
+  look,
+  date,
+  couple,
 }: {
   label: string;
   shape: readonly [number, number];
@@ -70,38 +82,60 @@ function Frame({
   size?: Size;
   onSize: (size: Size) => void;
   onError: () => void;
-  /** The saved theme's page and line colours, for the soft background in Fit. */
+  /** The saved theme's page and line colours. */
   vars: React.CSSProperties;
+  viewport: Viewport;
+  look: ThemeLook;
+  date: string;
+  couple: string;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const gestures = useFrameGestures(frame, adjuster, size);
   const whole = adjuster.fit === "fit";
+  if (whole) {
+    // The real hero, at a computer or phone width, scaled down: what guests will see.
+    const page = PREVIEW_VIEWPORT[viewport];
+    return (
+      <figure className="flex min-w-0 flex-col items-center gap-2" style={{ width }}>
+        <div
+          role="group"
+          aria-label={`${label} preview. The whole photo is shown.`}
+          className="w-full overflow-hidden rounded-input border border-border bg-ivory select-none"
+        >
+          <ScaledViewport width={page.width} height={page.height} style={themeStyle(look)}>
+            <FitHero
+              src={src}
+              couple={couple}
+              alt={alt}
+              date={date}
+              look={look}
+              preview
+              priority={false}
+              onSize={onSize}
+              onError={onError}
+            />
+          </ScaledViewport>
+        </div>
+        <figcaption className="label">{label}</figcaption>
+      </figure>
+    );
+  }
   return (
     <figure className="flex min-w-0 flex-col items-center gap-2" style={{ width }}>
       <div
         ref={frame}
         role="group"
-        aria-label={
-          whole
-            ? `${label} preview. The whole photo is shown.`
-            : `${label} preview. Use the arrow keys to move the view, and Shift for bigger steps.`
-        }
-        style={{
-          aspectRatio: frameRatio(shape),
-          ...(whole ? vars : { ...vars, touchAction: "none" }),
-        }}
-        className={`relative w-full overflow-hidden rounded-input border border-border bg-ivory outline-none select-none ${
-          whole
-            ? ""
-            : "cursor-grab focus-visible:ring-2 focus-visible:ring-plum focus-visible:ring-offset-2 active:cursor-grabbing"
-        }`}
-        {...(whole ? {} : { tabIndex: 0, ...gestures, onPointerCancel: gestures.onPointerUp })}
+        aria-label={`${label} preview. Use the arrow keys to move the view, and Shift for bigger steps.`}
+        style={{ aspectRatio: frameRatio(shape), ...vars, touchAction: "none" }}
+        className="relative w-full cursor-grab overflow-hidden rounded-input border border-border bg-ivory outline-none select-none focus-visible:ring-2 focus-visible:ring-plum focus-visible:ring-offset-2 active:cursor-grabbing"
+        tabIndex={0}
+        {...gestures}
+        onPointerCancel={gestures.onPointerUp}
       >
         <CoverImage
           src={src}
           alt={alt}
           framing={adjuster.framing}
-          fit={adjuster.fit}
           onSize={onSize}
           onError={onError}
           priority={false}
@@ -113,16 +147,18 @@ function Frame({
 }
 
 /** The photo adjuster: drag, zoom and see the result as guests will, then Save. */
-export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSaved }: Props) {
+export function CoverAdjuster({ website, coverUrl, couple, date, fresh, onClose, onSaved }: Props) {
   const toast = useToast();
   const adjuster = useCoverAdjuster(framingFromFields(website), website.coverFit);
-  const [size, setSize] = useState<Size>();
+  const [size, setSize] = useImageSize();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [broken, setBroken] = useState(false);
-  const family = lookFor(website.theme).family;
+  const look = lookFor(website.theme);
+  const shownDate = date ? formatDate(date) : "";
+  const family = look.family;
   const frames = COVER_FRAMES[family];
-  const palette = lookFor(website.theme).palette;
+  const palette = look.palette;
   const vars = { "--site-page": palette.page, "--site-rule": palette.rule } as React.CSSProperties;
   const whole = adjuster.fit === "fit";
 
@@ -197,6 +233,10 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
             onSize={setSize}
             onError={() => setBroken(true)}
             vars={vars}
+            viewport="desktop"
+            look={look}
+            date={shownDate}
+            couple={couple}
           />
           <Frame
             label="On phones"
@@ -209,6 +249,10 @@ export function CoverAdjuster({ website, coverUrl, couple, fresh, onClose, onSav
             onSize={setSize}
             onError={() => setBroken(true)}
             vars={vars}
+            viewport="phone"
+            look={look}
+            date={shownDate}
+            couple={couple}
           />
         </div>
       )}
