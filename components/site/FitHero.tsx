@@ -68,7 +68,12 @@ const FRAME: Record<Props["look"]["frame"], string> = {
  * Anything that does not match its frame sits centred in it on the theme's colour. The names
  * and the date are never on the photo.
  */
-export function FitHero({
+/** Keyed on the photo's address, so a new photo starts again with nothing remembered. */
+export function FitHero(props: Props) {
+  return <Hero key={props.src} {...props} />;
+}
+
+function Hero({
   src,
   couple,
   date,
@@ -84,7 +89,7 @@ export function FitHero({
   const [failed, setFailed] = useState(false);
   const pending = !size && !failed;
   const kind: HeroKind = size ? heroLayout(size, "desktop").kind : "clamped";
-  const split = kind === "split";
+  const split = !failed && kind === "split";
   const right = look.photoSide === "right";
   return (
     <div
@@ -92,7 +97,7 @@ export function FitHero({
         pending ? "fit-pending @3xl:min-h-[calc(var(--site-vh,1svh)*80)]" : ""
       }`}
       data-fit-hero
-      data-layout={kind}
+      data-layout={failed ? "text" : kind}
       data-side={look.photoSide}
       style={
         {
@@ -110,7 +115,7 @@ export function FitHero({
           data-fit-frame
           className={`relative aspect-(--fit-phone) w-full bg-(--site-page) @3xl:aspect-(--fit-desktop) @3xl:max-h-(--fit-max-h) @3xl:justify-self-center @3xl:rounded-lg @3xl:shadow-[0_12px_32px_-14px_color-mix(in_srgb,var(--site-text)_35%,transparent)] ${FRAME[look.frame]} ${
             split ? "@3xl:w-(--fit-card-w)" : ""
-          } ${split && right ? "@3xl:order-2" : ""}`}
+          } ${split && right ? "@3xl:order-2" : ""} ${failed ? "hidden" : ""}`}
         >
           <div className="relative size-full overflow-hidden @3xl:rounded-sm">
             <CoverImage
@@ -120,6 +125,7 @@ export function FitHero({
               fit="fit"
               priority={priority}
               onSize={(next) => {
+                setFailed(false);
                 report(next);
                 onSize?.(next);
               }}

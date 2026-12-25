@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef } from "react";
 import { type CoverFit, type CoverFraming, coverImageStyle } from "@/modules/website/cover";
 
 type Props = {
@@ -36,14 +39,32 @@ export function CoverImage({
     ? (e: React.SyntheticEvent<HTMLImageElement>) =>
         onSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })
     : undefined;
-  // A photo already in the cache can finish loading before React attaches `onLoad`.
-  const handleRef = onSize
-    ? (img: HTMLImageElement | null) => {
-        if (img?.complete && img.naturalWidth) {
-          onSize({ width: img.naturalWidth, height: img.naturalHeight });
-        }
-      }
-    : undefined;
+  // A photo can finish loading, or fail, before React attaches `onLoad` and `onError` (it is in
+  // the page's HTML and the browser starts on it at once), so ask the image once, per address.
+  // The callbacks are read through a ref: a caller passing a new function each render neither
+  // repeats the check nor can loop.
+  const img = useRef<HTMLImageElement>(null);
+  const callbacks = useRef({ onSize, onError });
+  useEffect(() => {
+    callbacks.current = { onSize, onError };
+  });
+  useEffect(() => {
+    const el = img.current;
+    if (!el?.complete) return;
+    if (el.naturalWidth) {
+      callbacks.current.onSize?.({ width: el.naturalWidth, height: el.naturalHeight });
+      return;
+    }
+    // Complete with no width: broken, or a picture with no size of its own (an SVG). Only a
+    // photo that cannot be decoded is a failure.
+    let current = true;
+    const failed = () => current && callbacks.current.onError?.();
+    if (typeof el.decode === "function") el.decode().catch(failed);
+    else failed();
+    return () => {
+      current = false;
+    };
+  }, [src]);
   const priorityProps = priority ? { fetchPriority: "high" as const } : {};
 
   if (fit === "fit") {
@@ -54,7 +75,7 @@ export function CoverImage({
             photo inside it, centred, never larger than its own pixels. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          ref={handleRef}
+          ref={img}
           src={src}
           alt={alt}
           width={1600}
@@ -76,6 +97,7 @@ export function CoverImage({
       {/* Served by our own cover route, or a signed link: nothing for next/image to do. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        ref={img}
         src={src}
         alt={alt}
         width={1600}

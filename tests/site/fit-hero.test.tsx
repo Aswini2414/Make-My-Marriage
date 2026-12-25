@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { CoverImage } from "@/components/site/CoverImage";
 import { FitHero } from "@/components/site/FitHero";
 import { cardStyle } from "@/modules/website/coverLayout";
 import { THEME_LIST } from "@/modules/website/themes";
@@ -78,6 +79,95 @@ describe("the whole-photo hero, for every theme", () => {
       });
     });
   }
+
+  it("drops the empty frame when the photo cannot load, so the names lead", () => {
+    const { hero, img, frame } = show("kalyanam");
+    expect(frame).not.toHaveClass("hidden");
+    act(() => void fireEvent.error(img));
+    expect(frame).toHaveClass("hidden");
+    expect(hero).toHaveAttribute("data-layout", "text");
+    expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(hero.className).not.toContain("fit-pending");
+  });
+
+  // jsdom has no image loading, so the browser's answers are put on the prototype and put back.
+  async function withImage(props: Record<string, unknown>, run: () => void | Promise<void>) {
+    const proto = HTMLImageElement.prototype as unknown as Record<string, unknown>;
+    const saved = Object.keys(props).map(
+      (key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const,
+    );
+    for (const [key, value] of Object.entries(props)) {
+      Object.defineProperty(proto, key, { value, configurable: true, writable: true });
+    }
+    try {
+      await run();
+    } finally {
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(proto, key, descriptor);
+        else delete proto[key];
+      }
+    }
+  }
+
+  it("notices a photo that failed before the page was interactive", async () => {
+    await withImage(
+      { complete: true, naturalWidth: 0, decode: () => Promise.reject(new Error("broken")) },
+      async () => {
+        const { hero, frame } = show("studio");
+        await act(async () => {});
+        expect(frame).toHaveClass("hidden");
+        expect(hero).toHaveAttribute("data-layout", "text");
+      },
+    );
+  });
+
+  it("does not call a picture with no size of its own broken", async () => {
+    await withImage(
+      { complete: true, naturalWidth: 0, decode: () => Promise.resolve() },
+      async () => {
+        const { hero } = show("studio");
+        await act(async () => {});
+        expect(hero).not.toHaveAttribute("data-layout", "text");
+      },
+    );
+  });
+
+  it("learns the size of a photo that loaded before the page was interactive", async () => {
+    await withImage({ complete: true, naturalWidth: 1500, naturalHeight: 2000 }, () => {
+      const { hero } = show("studio");
+      expect(hero).toHaveAttribute("data-layout", "split");
+      expect(hero.className).not.toContain("fit-pending");
+    });
+  });
+
+  it("starts again for a new photo and shows a photo that loads after a failure", () => {
+    const look = THEME_LIST[0]!.look;
+    const props = { couple: "A & B", date: "1 Jan", look };
+    const view = render(<FitHero src="/a.jpg" {...props} />);
+    const hero = () => view.container.querySelector("[data-fit-hero]") as HTMLElement;
+    act(() => void fireEvent.error(screen.getByRole("img")));
+    expect(hero()).toHaveAttribute("data-layout", "text");
+    view.rerender(<FitHero src="/b.jpg" {...props} />);
+    expect(hero()).not.toHaveAttribute("data-layout", "text");
+    expect(view.container.querySelector("[data-fit-frame]")).not.toHaveClass("hidden");
+    const img = screen.getByRole("img");
+    Object.defineProperty(img, "naturalWidth", { value: 800, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 1000, configurable: true });
+    act(() => void fireEvent.load(img));
+    expect(hero()).toHaveAttribute("data-layout", "split");
+  });
+
+  it("does not loop when the caller passes a new callback every render", async () => {
+    await withImage({ complete: true, naturalWidth: 600, naturalHeight: 400 }, () => {
+      let calls = 0;
+      const view = render(
+        <CoverImage src="/a.jpg" alt="a" framing={{}} onSize={() => void calls++} />,
+      );
+      view.rerender(<CoverImage src="/a.jpg" alt="a" framing={{}} onSize={() => void calls++} />);
+      view.rerender(<CoverImage src="/a.jpg" alt="a" framing={{}} onSize={() => void calls++} />);
+      expect(calls).toBe(1);
+    });
+  });
 
   it("makes the names a plain paragraph in a preview, with no scroll cue", () => {
     const look = THEME_LIST[0]!.look;
