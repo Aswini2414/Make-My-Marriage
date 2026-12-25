@@ -160,7 +160,17 @@ describe("the CSS comes from the same numbers", () => {
 describe("theme tokens for the photo", () => {
   it("puts the photo on the left for Kalyanam and Jasmine and on the right for Studio and Blush", () => {
     const sides = Object.fromEntries(THEME_LIST.map(({ id, look }) => [id, look.photoSide]));
-    expect(sides).toEqual({ kalyanam: "left", jasmine: "left", studio: "right", blush: "right" });
+    expect(sides).toEqual({
+      kalyanam: "left",
+      jasmine: "left",
+      studio: "right",
+      blush: "right",
+      gopuram: "left",
+      mayuri: "right",
+      pushpa: "left",
+      grace: "left",
+      linen: "right",
+    });
   });
 
   it("frames the traditional themes in gold and the modern ones with a hairline", () => {
@@ -170,6 +180,11 @@ describe("theme tokens for the photo", () => {
       jasmine: "gold",
       studio: "hairline",
       blush: "hairline",
+      gopuram: "gold",
+      mayuri: "gold",
+      pushpa: "hairline",
+      grace: "hairline",
+      linen: "hairline",
     });
   });
 });

@@ -5,7 +5,13 @@ import { Button } from "@/components/Button";
 import { FormBanner } from "@/components/form/FormBanner";
 import { useToast } from "@/components/ui/Toast";
 import { patchJson } from "@/lib/api-client";
-import { THEME_LIST, type ThemeLook } from "@/modules/website/themes";
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  THEME_LIST,
+  type ThemeCategory,
+  type ThemeLook,
+} from "@/modules/website/themes";
 import type { Theme } from "@/modules/weddings/schema";
 import { Card } from "./Card";
 import type { Couple, Website } from "./types";
@@ -32,13 +38,18 @@ type Props = {
   onSaved: (website: Website) => void;
 };
 
-/** Four theme tiles, a radio group; the choice shows in the preview at once. */
+/** The theme tiles, a radio group; the choice shows in the preview at once. */
 export function LookCard({ website, couple, value, onPick, onSaved }: Props) {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const group = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState<ThemeCategory | "all">("all");
   const changed = value !== website.theme;
+  // The chosen theme stays in the list even when the chip would hide it.
+  const shown = THEME_LIST.filter(
+    ({ id, look }) => filter === "all" || look.category === filter || id === value,
+  );
 
   async function save() {
     if (saving) return;
@@ -53,13 +64,30 @@ export function LookCard({ website, couple, value, onPick, onSaved }: Props) {
 
   return (
     <Card id="look" title="Look">
+      <div role="group" aria-label="Filter themes" className="mb-4 flex flex-wrap gap-2">
+        {(["all", ...CATEGORIES] as const).map((c) => (
+          <button
+            key={c}
+            type="button"
+            aria-pressed={filter === c}
+            onClick={() => setFilter(c)}
+            className={`h-9 rounded-full border px-4 text-sm ${
+              filter === c
+                ? "border-plum bg-plum text-ivory"
+                : "border-border bg-surface text-ink hover:border-mauve"
+            }`}
+          >
+            {c === "all" ? "All" : CATEGORY_LABELS[c]}
+          </button>
+        ))}
+      </div>
       <div
         ref={group}
         role="radiogroup"
         aria-label="Theme"
-        className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4"
+        className="mb-5 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3"
       >
-        {THEME_LIST.map(({ id, look }) => {
+        {shown.map(({ id, look }) => {
           const selected = id === value;
           return (
             <label
@@ -93,7 +121,9 @@ export function LookCard({ website, couple, value, onPick, onSaved }: Props) {
                 </span>
               </span>
               <span className="block text-[13px] font-medium text-ink">{look.label}</span>
-              <span className="block text-xs text-ink-secondary">{look.mood}</span>
+              <span className="block text-xs text-ink-secondary">
+                {CATEGORY_LABELS[look.category]}
+              </span>
             </label>
           );
         })}

@@ -10,7 +10,9 @@ import { FileRecord } from "@/modules/files/model";
 import { Wedding } from "@/modules/weddings/model";
 import { slug as slugRule, toTheme } from "@/modules/weddings/schema";
 import { type CoverFit, framingFields, storedFit, storedFraming } from "./cover";
+import { type LanguageCode, storedLanguage } from "./languages";
 import { isLiveNow } from "./live";
+import { type Symbol_, storedSymbol } from "./symbols";
 import { embedUrlFor } from "./youtube";
 
 // What a visitor can see of a published website. Nothing here is read from a request except the
@@ -45,6 +47,13 @@ export type PublicWebsite = {
     coverZoom: number;
     /** `fill` or `fit` (the whole photo); `fill` when never set. */
     coverFit: CoverFit;
+    /** Optional wording, public by design. Empty text means none; the symbol is null for the theme's own. */
+    blessingLine: string;
+    hostsLine: string;
+    secondaryLanguage: LanguageCode | null;
+    secondaryNames: string;
+    symbol: Symbol_ | null;
+    showCountdown: boolean;
   };
   events: PublicEvent[];
 };
@@ -84,7 +93,7 @@ const httpsOnly = (link: string | null | undefined) =>
   link && /^https:\/\//i.test(link) ? link : undefined;
 
 const SITE_FIELDS =
-  "slug brideName groomName weddingDate theme galleryEnabled coverFileId coverFocusX coverFocusY coverZoom coverFit";
+  "slug brideName groomName weddingDate theme galleryEnabled coverFileId coverFocusX coverFocusY coverZoom coverFit blessingLine hostsLine secondaryLanguage secondaryNames symbol showCountdown";
 
 type SiteWedding = NonNullable<Awaited<ReturnType<typeof publishedWedding>>>;
 
@@ -108,6 +117,12 @@ async function buildSite(
       coverUrl,
       ...framingFields(storedFraming(wedding)),
       coverFit: storedFit(wedding.coverFit),
+      blessingLine: wedding.blessingLine ?? "",
+      hostsLine: wedding.hostsLine ?? "",
+      secondaryLanguage: storedLanguage(wedding.secondaryLanguage),
+      secondaryNames: wedding.secondaryNames ?? "",
+      symbol: storedSymbol(wedding.symbol),
+      showCountdown: wedding.showCountdown ?? true,
     },
     events: events.map((e) => {
       const embed = embedUrlFor(e.youtubeLink);

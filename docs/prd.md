@@ -158,7 +158,8 @@ Vendors are found in two ways at no cost. No Google Cloud account or API is used
 - If gallery sharing is enabled, the photo gallery shows.
 - No RSVP, guest list, headcounts, contact details or money information. RSVP happens only through each guest's personal invitation link.
 - Anyone with the link can view it. It's hidden from search engines, and Admins can unpublish it.
-- 3 to 4 themes to choose from, with traditional and modern styles.
+- Nine themes to choose from, in categories (traditional, floral, christian, modern, simple): Kalyanam, Jasmine, Gopuram, Mayuri, Pushpa, Grace, Studio, Blush and Linen.
+- Optional wording, all empty until the couple writes it and all visible to anyone with the link: a blessing line above the names, a hosts line below them, the names in a regional language (Telugu, Tamil, Kannada, Malayalam, Hindi, Marathi, Gujarati, Bengali, Odia, Punjabi, Assamese, Sanskrit or Urdu), a symbol above the names (a theme has its own default, such as Ganesha on the traditional and floral themes and a cross on Grace; the couple can pick another or none) and a countdown ("N days to go") under the date, which they can switch off.
 - Admins and Managers can preview the website before it is published. Visitors see a "not available" page until then.
 
 ### 7. Live streaming

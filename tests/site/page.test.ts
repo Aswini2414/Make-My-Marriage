@@ -27,8 +27,16 @@ vi.mock("@/lib/storage", () => ({
   deletePrefix: async () => 0,
 }));
 vi.mock("@/components/site/fonts", () => ({
-  cormorant: { variable: "" },
-  newsreader: { variable: "" },
+  cormorant: { variable: "font-cormorant-test" },
+  newsreader: { variable: "font-newsreader-test" },
+  playfair: { variable: "font-playfair-test" },
+  greatVibes: { variable: "font-great-vibes-test" },
+}));
+vi.mock("@/components/site/scriptFonts", () => ({
+  SCRIPT_FONTS: new Proxy(
+    {},
+    { get: (_, key) => ({ variable: `font-script-${String(key)}-test` }) },
+  ),
 }));
 const visitor = vi.hoisted(() => ({ cookie: undefined as string | undefined }));
 vi.mock("next/headers", () => ({
@@ -165,6 +173,7 @@ describe("the preview endpoint", () => {
       expect(Object.keys(body).sort()).toEqual(["events", "wedding"]);
       expect(Object.keys(body.wedding).sort()).toEqual(
         [
+          "blessingLine",
           "brideName",
           "coverFit",
           "coverFocusX",
@@ -172,6 +181,11 @@ describe("the preview endpoint", () => {
           "coverUrl",
           "coverZoom",
           "galleryEnabled",
+          "hostsLine",
+          "secondaryLanguage",
+          "secondaryNames",
+          "showCountdown",
+          "symbol",
           "groomName",
           "theme",
           "weddingDate",
@@ -214,6 +228,12 @@ describe("link preview and search engines", () => {
         coverFocusY: 35,
         coverZoom: 1,
         coverFit: "fill" as const,
+        blessingLine: "",
+        hostsLine: "",
+        secondaryLanguage: null,
+        secondaryNames: "",
+        symbol: null,
+        showCountdown: true,
       },
       events: [],
     };

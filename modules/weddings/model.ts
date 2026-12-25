@@ -1,5 +1,8 @@
 import "server-only";
 import { type InferSchemaType, type Model, model, models, Schema } from "mongoose";
+import { LANGUAGE_CODES } from "@/modules/website/languages";
+import { SYMBOLS } from "@/modules/website/symbols";
+import { WORDING_MAX } from "@/modules/website/wording";
 import { DEFAULT_THEME, THEMES } from "./schema";
 
 // weddings. See "Wedding and events" in docs/database-design.md.
@@ -24,6 +27,15 @@ const weddingSchema = new Schema(
     coverFit: { type: String, enum: ["fill", "fit"] },
     slug: { type: String, required: true, minlength: 3, maxlength: 60, match: SLUG_PATTERN },
     theme: { type: String, enum: THEMES, required: true, default: DEFAULT_THEME },
+    // Optional wording on the public site (modules/website/wording.ts). Missing means none; every
+    // one of these is public by design.
+    blessingLine: { type: String, maxlength: WORDING_MAX.blessingLine },
+    hostsLine: { type: String, maxlength: WORDING_MAX.hostsLine },
+    secondaryLanguage: { type: String, enum: LANGUAGE_CODES },
+    secondaryNames: { type: String, maxlength: WORDING_MAX.secondaryNames },
+    symbol: { type: String, enum: SYMBOLS },
+    // Missing reads true.
+    showCountdown: { type: Boolean },
     websitePublished: { type: Boolean, required: true, default: false },
     galleryEnabled: { type: Boolean, required: true, default: false },
     // After this YYYY-MM-DD date, RSVP answers become read-only.

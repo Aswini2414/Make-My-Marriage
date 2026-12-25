@@ -11,6 +11,14 @@ import { contrast } from "./contrast";
 vi.mock("@/components/site/fonts", () => ({
   cormorant: { variable: "font-cormorant-test" },
   newsreader: { variable: "font-newsreader-test" },
+  playfair: { variable: "font-playfair-test" },
+  greatVibes: { variable: "font-great-vibes-test" },
+}));
+vi.mock("@/components/site/scriptFonts", () => ({
+  SCRIPT_FONTS: new Proxy(
+    {},
+    { get: (_, key) => ({ variable: `font-script-${String(key)}-test` }) },
+  ),
 }));
 
 const site: PublicWebsite = {
@@ -25,6 +33,12 @@ const site: PublicWebsite = {
     coverFocusY: 35,
     coverZoom: 1,
     coverFit: "fill",
+    blessingLine: "",
+    hostsLine: "",
+    secondaryLanguage: null,
+    secondaryNames: "",
+    symbol: null,
+    showCountdown: true,
   },
   events: [
     {
@@ -69,10 +83,16 @@ describe.each(THEMES)("the %s public site", (theme) => {
       expect(root.style.getPropertyValue(name)).toBe(value);
     }
     expect(root.style.getPropertyValue("--site-heading")).toBe(look.headingFont);
-    const mine = `font-${look.font}-test`;
-    const other = look.font === "cormorant" ? "font-newsreader-test" : "font-cormorant-test";
-    expect(root.className).toContain(mine);
-    expect(root.className).not.toContain(other);
+    const classes = {
+      cormorant: "font-cormorant-test",
+      newsreader: "font-newsreader-test",
+      playfair: "font-playfair-test",
+      greatVibes: "font-great-vibes-test",
+    };
+    for (const [font, name] of Object.entries(classes)) {
+      if (font === look.font) expect(root.className).toContain(name);
+      else expect(root.className).not.toContain(name);
+    }
   });
 
   it("passes AA contrast for its text, headings and buttons", () => {

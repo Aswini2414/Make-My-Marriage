@@ -353,12 +353,12 @@ describe("address card", () => {
 });
 
 describe("look card", () => {
-  it("shows four themes as a radio group with their mood, and Kalyanam selected", async () => {
+  it("shows nine themes as a radio group with their category, and Kalyanam selected", async () => {
     fakeApi({ [SITE]: () => json({ website: site() }) });
     mount();
     await ready();
     const group = screen.getByRole("radiogroup", { name: "Theme" });
-    expect(within(group).getAllByRole("radio")).toHaveLength(4);
+    expect(within(group).getAllByRole("radio")).toHaveLength(9);
     expect(within(group).getByRole("radio", { name: /Kalyanam/ })).toBeChecked();
     expect(within(group).getByRole("radio", { name: /Studio/ })).toHaveAccessibleName(/Modern/);
     expect(within(group).getByRole("radio", { name: /Jasmine/ })).toHaveAccessibleName(

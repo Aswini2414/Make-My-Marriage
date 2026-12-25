@@ -1,5 +1,6 @@
 import { DEFAULT_THEME, THEMES, type Theme, toTheme } from "@/modules/weddings/schema";
 import type { SiteFamily } from "./cover";
+import type { Symbol_ } from "./symbols";
 
 // The look of each wedding website theme: one place for the palettes and heading fonts, used by
 // the theme tiles and the preview on the Website page, and by the public pages in 7C. No
@@ -31,8 +32,8 @@ export const FLOWER_COLOURS = { marigold: "#E69F28", jasmine: "#FFFDF6" } as con
 
 export type ThemeLook = {
   label: string;
-  /** Shown under the name on the theme tile. */
-  mood: "Traditional" | "Modern";
+  /** The picker's filter chip and the label under the name on the theme tile. */
+  category: ThemeCategory;
   palette: ThemePalette;
   /** Which page layout draws the theme. The public page reads this, never a theme name. */
   family: SiteFamily;
@@ -40,6 +41,20 @@ export type ThemeLook = {
   font: HeadingFont;
   /** The traditional layout's garland (traditional themes only; marigold when left out). */
   garland?: "marigold" | "jasmine";
+  /** Small decorations by id (components/site/art/registry.tsx). Missing means the default. */
+  ornaments?: Ornaments;
+  /** The symbol drawn above the names while the couple has not chosen one. */
+  defaultSymbol: Symbol_;
+  /** Symbols this theme never draws (and its picker never offers). */
+  excludedSymbols: readonly Symbol_[];
+  /** The shape the photo is clipped to in Fill. Fit never clips. */
+  fillShape: "none" | "arch" | "floralArch" | "window";
+  /** Section titles (events, gallery): the heading font, unless the theme says otherwise. */
+  sectionFont?: string;
+  /** Draws the hero text inside a thin bordered card (Linen). */
+  cardFrame?: boolean;
+  /** Body text font stack. */
+  bodyFont: string;
   /** A CSS font-family stack, made from `font`. The font files are loaded by the page. */
   headingFont: string;
   headingStyle: "normal" | "italic";
@@ -49,17 +64,40 @@ export type ThemeLook = {
   frame: "gold" | "hairline";
 };
 
-export type HeadingFont = "cormorant" | "newsreader";
+export const CATEGORIES = ["traditional", "floral", "christian", "modern", "simple"] as const;
+export type ThemeCategory = (typeof CATEGORIES)[number];
+export const CATEGORY_LABELS: Record<ThemeCategory, string> = {
+  traditional: "Traditional",
+  floral: "Floral",
+  christian: "Christian",
+  modern: "Modern",
+  simple: "Simple",
+};
+
+/** The ornaments a theme draws: ids for components/site/art/registry.tsx. */
+export type Ornaments = {
+  /** Across the top of the hero. */
+  top?: "garland-marigold" | "garland-jasmine" | "kolam" | "peacock" | "watercolour" | "olive";
+  /** Between sections. */
+  divider?: "lotus" | "diya" | "jewel" | "garland" | "olive" | "none";
+  /** Over the names or above the hero. */
+  crown?: "gopuram" | "none";
+};
+
+export type HeadingFont = "cormorant" | "newsreader" | "playfair" | "greatVibes";
 
 const STACKS: Record<HeadingFont, string> = {
   cormorant: 'var(--font-cormorant), Georgia, "Times New Roman", serif',
   newsreader: 'var(--font-newsreader), Georgia, "Times New Roman", serif',
+  playfair: 'var(--font-playfair), Georgia, "Times New Roman", serif',
+  greatVibes: 'var(--font-great-vibes), "Brush Script MT", cursive',
 };
+const BODY = "var(--font-inter), system-ui, sans-serif";
 
 export const THEME_LOOKS: Record<Theme, ThemeLook> = {
   kalyanam: {
     label: "Kalyanam",
-    mood: "Traditional",
+    category: "traditional",
     palette: {
       page: "#FBF6EE",
       text: "#5A1E2B",
@@ -78,10 +116,14 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     headingStyle: "normal",
     photoSide: "left",
     frame: "gold",
+    defaultSymbol: "ganesha",
+    excludedSymbols: [],
+    fillShape: "none",
+    bodyFont: BODY,
   },
   jasmine: {
     label: "Jasmine",
-    mood: "Traditional",
+    category: "traditional",
     palette: {
       page: "#FBF8F1",
       text: "#2F4A3A",
@@ -100,10 +142,14 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     headingStyle: "normal",
     photoSide: "left",
     frame: "gold",
+    defaultSymbol: "ganesha",
+    excludedSymbols: [],
+    fillShape: "none",
+    bodyFont: BODY,
   },
   studio: {
     label: "Studio",
-    mood: "Modern",
+    category: "modern",
     palette: {
       page: "#FFFFFF",
       text: "#17141C",
@@ -121,10 +167,14 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     headingStyle: "normal",
     photoSide: "right",
     frame: "hairline",
+    defaultSymbol: "none",
+    excludedSymbols: [],
+    fillShape: "none",
+    bodyFont: BODY,
   },
   blush: {
     label: "Blush",
-    mood: "Modern",
+    category: "modern",
     palette: {
       page: "#FCF5EF",
       text: "#2F4538",
@@ -142,6 +192,146 @@ export const THEME_LOOKS: Record<Theme, ThemeLook> = {
     headingStyle: "italic",
     photoSide: "right",
     frame: "hairline",
+    defaultSymbol: "none",
+    excludedSymbols: [],
+    fillShape: "none",
+    bodyFont: BODY,
+  },
+  gopuram: {
+    label: "Gopuram",
+    category: "traditional",
+    palette: {
+      page: "#FBF6EE",
+      text: "#5A1E2B",
+      accent: "#B8914F",
+      secondary: "#7A2E3E",
+      soft: "#F4E7DA",
+      accentText: "#7A5A17",
+      muted: "#6E3B46",
+      panel: "#F4E7DA",
+      rule: "#E3D4B8",
+    },
+    family: "traditional",
+    font: "cormorant",
+    headingFont: STACKS.cormorant,
+    headingStyle: "normal",
+    photoSide: "left",
+    frame: "gold",
+    garland: "marigold",
+    ornaments: { top: "kolam", divider: "diya", crown: "gopuram" },
+    defaultSymbol: "ganesha",
+    excludedSymbols: [],
+    fillShape: "arch",
+    bodyFont: BODY,
+  },
+  mayuri: {
+    label: "Mayuri",
+    category: "traditional",
+    palette: {
+      page: "#FFF9EE",
+      text: "#0F4F4F",
+      accent: "#C8A24A",
+      secondary: "#1F7A4D",
+      soft: "#E5F0EA",
+      accentText: "#A12B6A",
+      muted: "#3C5F5F",
+      panel: "#E5F0EA",
+      rule: "#E0D2A8",
+    },
+    family: "traditional",
+    font: "playfair",
+    headingFont: STACKS.playfair,
+    headingStyle: "normal",
+    photoSide: "right",
+    frame: "gold",
+    garland: "marigold",
+    ornaments: { top: "peacock", divider: "jewel", crown: "none" },
+    defaultSymbol: "ganesha",
+    excludedSymbols: [],
+    fillShape: "none",
+    bodyFont: BODY,
+  },
+  pushpa: {
+    label: "Pushpa",
+    category: "floral",
+    palette: {
+      page: "#FFFBF3",
+      text: "#2F4A36",
+      accent: "#E8A33D",
+      secondary: "#D97A8B",
+      soft: "#FBEDE0",
+      accentText: "#8A3B4B",
+      muted: "#4F5E4D",
+      panel: "#FBEDE0",
+      rule: "#F0D9B0",
+    },
+    family: "traditional",
+    font: "greatVibes",
+    headingFont: STACKS.greatVibes,
+    headingStyle: "normal",
+    photoSide: "left",
+    frame: "hairline",
+    garland: "marigold",
+    ornaments: { top: "watercolour", divider: "garland", crown: "none" },
+    defaultSymbol: "ganesha",
+    excludedSymbols: [],
+    fillShape: "floralArch",
+    sectionFont: BODY,
+    bodyFont: BODY,
+  },
+  grace: {
+    label: "Grace",
+    category: "christian",
+    palette: {
+      page: "#FBF8F1",
+      text: "#2E4056",
+      accent: "#C8A97E",
+      secondary: "#8FA58F",
+      soft: "#EDF0E9",
+      accentText: "#47658A",
+      muted: "#51606E",
+      panel: "#EDF0E9",
+      rule: "#D9DDD0",
+    },
+    family: "traditional",
+    font: "cormorant",
+    headingFont: STACKS.cormorant,
+    headingStyle: "normal",
+    photoSide: "left",
+    frame: "hairline",
+    garland: "jasmine",
+    ornaments: { top: "olive", divider: "olive", crown: "none" },
+    defaultSymbol: "cross",
+    excludedSymbols: ["ganesha"],
+    fillShape: "window",
+    bodyFont: BODY,
+  },
+  linen: {
+    label: "Linen",
+    category: "simple",
+    palette: {
+      page: "#F7F2EA",
+      text: "#2B2B2B",
+      accent: "#B5714F",
+      secondary: "#6B6B6B",
+      soft: "#EFE8DC",
+      accentText: "#8A4B2D",
+      muted: "#55504A",
+      panel: "#F7F2EA",
+      rule: "#E2D9CB",
+    },
+    family: "modern",
+    font: "newsreader",
+    headingFont: STACKS.newsreader,
+    headingStyle: "normal",
+    photoSide: "right",
+    frame: "hairline",
+    ornaments: { divider: "none", crown: "none" },
+    cardFrame: true,
+    defaultSymbol: "none",
+    excludedSymbols: [],
+    fillShape: "none",
+    bodyFont: BODY,
   },
 };
 

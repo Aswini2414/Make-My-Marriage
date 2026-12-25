@@ -1240,12 +1240,12 @@ Returns `{ "items": [ { "fileName": "reception/0001-kiran.jpg", "url": "https://
 
 ## Wedding website
 
-The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`, `theme`, `websitePublished`, `galleryEnabled`, `coverFileId`, `coverFocusX`, `coverFocusY`, `coverZoom`, `coverFit`) and on each event (`youtubeLink`), so there is no second record to keep in step. What guests see is under "Guest-facing endpoints".
+The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`, `theme`, `websitePublished`, `galleryEnabled`, `coverFileId`, `coverFocusX`, `coverFocusY`, `coverZoom`, `coverFit`, `blessingLine`, `hostsLine`, `secondaryLanguage`, `secondaryNames`, `symbol`, `showCountdown`) and on each event (`youtubeLink`), so there is no second record to keep in step. What guests see is under "Guest-facing endpoints".
 
 | Method | Path | Access | Does |
 | --- | --- | --- | --- |
 | GET | `/api/wedding/website` | Member | Settings, the share link and every event's live link |
-| PATCH | `/api/wedding/website` | Member | Change the theme or the gallery toggle |
+| PATCH | `/api/wedding/website` | Member | Change the theme, the gallery toggle or the optional wording and symbol |
 | PUT | `/api/wedding/website/slug` | **Admin** | Change the website address |
 | POST | `/api/wedding/website/publish` | **Admin** | Make the website visible to anyone with the link |
 | POST | `/api/wedding/website/unpublish` | **Admin** | Hide it again |
@@ -1262,8 +1262,10 @@ The settings of the public site at `/w/<slug>`. They live on the wedding (`slug`
 ```json
 { "website": {
     "slug": "priya-weds-ravi", "path": "/w/priya-weds-ravi", "url": "https://…/w/priya-weds-ravi",
-    "theme": "kalyanam", "themes": ["kalyanam", "jasmine", "studio", "blush"],
+    "theme": "kalyanam", "themes": ["kalyanam", "jasmine", "gopuram", "mayuri", "pushpa", "grace", "studio", "blush", "linen"],
     "published": false, "galleryEnabled": false,
+    "blessingLine": "", "hostsLine": "", "secondaryLanguage": null, "secondaryNames": "",
+    "symbol": null, "showCountdown": true,
     "coverFileId": "…" | null,
     "coverFocusX": 50, "coverFocusY": 35, "coverZoom": 1, "coverFit": "fill",
     "liveLinks": [
@@ -1277,7 +1279,14 @@ To show the cover photo in the dashboard, ask `GET /api/files/:coverFileId/downl
 
 ### PATCH /api/wedding/website
 
-`{ "theme"?: "jasmine", "galleryEnabled"?: true }`. Returns the same `{ "website": { … } }`. 400 `VALIDATION_FAILED` for an unknown theme or an empty body. Themes: `kalyanam` (default), `jasmine`, `studio`, `blush`.
+`{ "theme"?: "jasmine", "galleryEnabled"?: true, "blessingLine"?: "…", "hostsLine"?: "…", "secondaryLanguage"?: "te" | null, "secondaryNames"?: "…", "symbol"?: "ganesha" | null, "showCountdown"?: false }`. Returns the same `{ "website": { … } }`. 400 `VALIDATION_FAILED` for an unknown theme, an unknown value, a text that breaks the rules below, or an empty body. Send only what changes.
+
+- **Themes:** `kalyanam` (default), `jasmine`, `gopuram`, `mayuri`, `pushpa`, `grace`, `studio`, `blush`, `linen`.
+- **Optional wording.** `blessingLine` and `hostsLine` (up to 80 characters each) and `secondaryNames` (up to 60) are plain text, empty by default. Nothing is ever shown to guests that the couple did not write: no sample text. Every one is public by design, so the settings page says "Everything on this page is visible to anyone with your link."
+- **Text rules** (the same on the server and in the browser): whitespace is trimmed and collapsed to single spaces; control characters and the bidirectional override and isolate characters (U+202A to U+202E, U+2066 to U+2069, U+200E, U+200F, U+061C) are removed; a text containing `<` or `>` (HTML) or a web address (`://`, `www.`, or a name with a dot and a path) is a 400 with the field named.
+- **`secondaryLanguage`** is `null` (the default: no second line) or one of `te` Telugu, `ta` Tamil, `kn` Kannada, `ml` Malayalam, `hi` Hindi, `mr` Marathi, `gu` Gujarati, `bn` Bengali, `or` Odia, `pa` Punjabi, `as` Assamese, `sa` Sanskrit, `ur` Urdu. `secondaryNames` is names in that language's script, so it is accepted only while a language is set: sending names with no language is a 400, and setting `secondaryLanguage` to `null` also clears `secondaryNames`. The server does not check which script the names use (the settings page only warns).
+- **`symbol`** is `null` (the default: the theme's own symbol, Ganesha on the traditional and floral themes, a cross on `grace`, none on `studio`, `blush` and `linen`) or one of `none`, `kalash`, `lotus`, `om`, `ganesha`, `cross`, `rings`, `dove`, `leaf`. `none` hides it. The choice is kept when the theme changes; the `grace` theme never draws `ganesha`.
+- **`showCountdown`** (default `true`) shows "N days to go" under the date.
 
 ### PUT /api/wedding/website/slug
 
@@ -1364,6 +1373,8 @@ An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the sa
 {
   "wedding": { "brideName": "Priya", "groomName": "Ravi", "weddingDate": "2027-02-14",
                "theme": "kalyanam", "galleryEnabled": true,
+               "blessingLine": "With the blessings of our elders", "hostsLine": "Together with their families",
+               "secondaryLanguage": "te", "secondaryNames": "రాధ & కృష్ణ", "symbol": null, "showCountdown": true,
                "coverUrl": "/api/public/w/priya-weds-ravi/cover?v=3fa9c2d1",
                "coverFocusX": 50, "coverFocusY": 35, "coverZoom": 1, "coverFit": "fill" },
   "events": [
@@ -1374,7 +1385,7 @@ An unknown or regenerated token always answers 404 `LINK_NOT_FOUND`, with the sa
 }
 ```
 
-- This is **everything** a visitor gets. `coverUrl` is `null` without a cover photo. `coverFocusX`, `coverFocusY` and `coverZoom` are always numbers and `coverFit` is always `"fill"` or `"fit"` (the defaults when never set); none of them is private. With `"fill"` the site draws the photo with `object-fit: cover`, `object-position` at the focus point and a scale of `coverZoom` around that same point, so the photo always fills the frame. With `"fit"` it shows the whole photo by layout, with nothing cropped, no blur and no second image: on a computer a portrait or square photo (width over height below 1.15) sits in a framed card beside the names and date, and a landscape photo fills the page width in a frame between 1.15:1 and 2.4:1; on a phone the photo is full width with a height of at most 4:5. A photo that does not match its frame sits centred inside it on the theme's colour, and a photo is never drawn larger than its own size. The names and date are never on the photo. `address`, `dressCode`, `mapLink` and `youtubeEmbedUrl` are left out when not set. There is no wedding id, event id, file id or object key, no notes, and nothing about guests, RSVPs, headcounts, emails, phone numbers, invitations, tasks, vendors, money or members. The website has no city and no end time to show: neither is stored.
+- This is **everything** a visitor gets. `coverUrl` is `null` without a cover photo. `coverFocusX`, `coverFocusY` and `coverZoom` are always numbers and `coverFit` is always `"fill"` or `"fit"` (the defaults when never set); none of them is private. The wording fields (`blessingLine`, `hostsLine`, `secondaryLanguage`, `secondaryNames`, `symbol`, `showCountdown`) are public by design: text is empty and `secondaryLanguage` and `symbol` are `null` when the couple has not set them, and `showCountdown` is `true` unless switched off; the site draws nothing for an empty field. With `"fill"` the site draws the photo with `object-fit: cover`, `object-position` at the focus point and a scale of `coverZoom` around that same point, so the photo always fills the frame. With `"fit"` it shows the whole photo by layout, with nothing cropped, no blur and no second image: on a computer a portrait or square photo (width over height below 1.15) sits in a framed card beside the names and date, and a landscape photo fills the page width in a frame between 1.15:1 and 2.4:1; on a phone the photo is full width with a height of at most 4:5. A photo that does not match its frame sits centred inside it on the theme's colour, and a photo is never drawn larger than its own size. The names and date are never on the photo. `address`, `dressCode`, `mapLink` and `youtubeEmbedUrl` are left out when not set. There is no wedding id, event id, file id or object key, no notes, and nothing about guests, RSVPs, headcounts, emails, phone numbers, invitations, tasks, vendors, money or members. The website has no city and no end time to show: neither is stored.
 - 404 `WEDDING_NOT_FOUND` if the slug is unknown **or** the website isn't published. The two answers are identical (same status, body and headers), so nobody can tell an unpublished wedding from one that doesn't exist.
 - `isLiveNow` is true from 30 minutes before the event's time until 6 hours after (Indian time), when a link is set.
 - `mapLink` is only returned when it starts with `https://`. A saved YouTube link that isn't in the accepted form is not returned.

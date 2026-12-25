@@ -1,4 +1,6 @@
 import type { Theme } from "@/modules/weddings/schema";
+import type { LanguageCode } from "@/modules/website/languages";
+import type { Symbol_ } from "@/modules/website/symbols";
 import type { CoverFit } from "@/modules/website/cover";
 
 /** What GET /api/wedding/website returns (docs/api-design.md, "Wedding website"). */
@@ -26,6 +28,14 @@ export type Website = {
   coverZoom: number;
   /** Fill the frame, or show the whole photo. */
   coverFit: CoverFit;
+  /** Optional wording on the public site (empty text and null mean none). */
+  blessingLine: string;
+  hostsLine: string;
+  secondaryLanguage: LanguageCode | null;
+  secondaryNames: string;
+  /** null: the theme's own symbol. */
+  symbol: Symbol_ | null;
+  showCountdown: boolean;
   liveLinks: LiveLink[];
 };
 

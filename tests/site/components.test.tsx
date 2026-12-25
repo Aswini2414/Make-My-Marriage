@@ -10,12 +10,21 @@ import { WeddingSite } from "@/components/site/WeddingSite";
 import { formatEventWhen } from "@/lib/dates";
 import type { PublicEvent, PublicWebsite } from "@/modules/website/public";
 import { THEMES } from "@/modules/weddings/schema";
+import { THEME_LOOKS } from "@/modules/website/themes";
 
 // The public website's pages. Data is passed in: no API, no network. next/font only works inside
 // Next's build, so the font module is replaced.
 vi.mock("@/components/site/fonts", () => ({
   cormorant: { variable: "font-cormorant-test" },
   newsreader: { variable: "font-newsreader-test" },
+  playfair: { variable: "font-playfair-test" },
+  greatVibes: { variable: "font-great-vibes-test" },
+}));
+vi.mock("@/components/site/scriptFonts", () => ({
+  SCRIPT_FONTS: new Proxy(
+    {},
+    { get: (_, key) => ({ variable: `font-script-${String(key)}-test` }) },
+  ),
 }));
 
 const EMBED = "https://www.youtube-nocookie.com/embed/jfKfPfyJRdk";
@@ -48,6 +57,12 @@ const site = (
     coverFocusY: 35,
     coverZoom: 1,
     coverFit: "fill",
+    blessingLine: "",
+    hostsLine: "",
+    secondaryLanguage: null,
+    secondaryNames: "",
+    symbol: null,
+    showCountdown: true,
     ...wedding,
   },
   events,
@@ -101,7 +116,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
     expect(img.parentElement).toHaveAttribute("data-cover-frame");
     expect(img.parentElement).toHaveClass("overflow-hidden");
     const root = container.firstElementChild as HTMLElement;
-    const family = ["studio", "blush"].includes(theme) ? "modern" : "traditional";
+    const family = THEME_LOOKS[theme].family;
     expect(root.style.getPropertyValue("--cover-phone")).toBe(
       family === "modern" ? "1 / 1" : "9 / 19",
     );
@@ -147,10 +162,10 @@ describe.each(THEMES)("the %s theme", (theme) => {
     it("puts the photo on the theme's side, in the theme's frame, with a hidden illustration", () => {
       const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
       const hero = container.querySelector("[data-fit-hero]")!;
-      const modern = ["studio", "blush"].includes(theme);
-      expect(hero).toHaveAttribute("data-side", modern ? "right" : "left");
+      const look = THEME_LOOKS[theme];
+      expect(hero).toHaveAttribute("data-side", look.photoSide);
       const frame = hero.querySelector("[data-fit-frame]")!;
-      if (modern) {
+      if (look.frame === "hairline") {
         expect(frame.className).toContain("border-(--site-rule)");
         expect(frame.className).not.toContain("border-(--site-accent)");
       } else {
@@ -184,7 +199,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
       expect(container.querySelector("[data-cover-backdrop]")).toBeNull();
       const photo = screen.getByRole("img", { name: "Radha & Krishna" });
       expect(photo).toHaveClass("object-cover");
-      const family = ["studio", "blush"].includes(theme) ? "modern" : "traditional";
+      const family = THEME_LOOKS[theme].family;
       if (family === "traditional") {
         // The names are on the photo, under a deep wash.
         const header = photo.closest("header")!;

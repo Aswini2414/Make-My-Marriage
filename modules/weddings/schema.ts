@@ -3,7 +3,17 @@ import { todayIST, weddingDateBounds } from "@/lib/dates";
 import { hasNoControlChars, NO_CONTROL_CHARS } from "@/modules/auth/schema";
 
 // Kept here, not in model.ts, because the browser imports this file.
-export const THEMES = ["kalyanam", "jasmine", "studio", "blush"] as const;
+export const THEMES = [
+  "kalyanam",
+  "jasmine",
+  "studio",
+  "blush",
+  "gopuram",
+  "mayuri",
+  "pushpa",
+  "grace",
+  "linen",
+] as const;
 export type Theme = (typeof THEMES)[number];
 export const DEFAULT_THEME: Theme = "kalyanam";
 

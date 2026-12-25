@@ -35,3 +35,28 @@ export const newsreader = localFont({
     },
   ],
 });
+
+export const playfair = localFont({
+  variable: "--font-playfair",
+  display: "swap",
+  preload: false,
+  src: [
+    {
+      path: "../../assets/fonts/playfair-display-variable.woff2",
+      weight: "400 900",
+      style: "normal",
+    },
+    {
+      path: "../../assets/fonts/playfair-display-italic-variable.woff2",
+      weight: "400 900",
+      style: "italic",
+    },
+  ],
+});
+
+export const greatVibes = localFont({
+  variable: "--font-great-vibes",
+  display: "swap",
+  preload: false,
+  src: [{ path: "../../assets/fonts/great-vibes-400.woff2", weight: "400", style: "normal" }],
+});

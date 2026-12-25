@@ -123,3 +123,7 @@ export function CoverPhoto({
 // `anywhere`, not `break-words`: only it lets a flex item shrink below one very long word.
 export const headingClass =
   "max-w-full [font-family:var(--site-heading)] font-normal [overflow-wrap:anywhere]";
+
+/** Section titles (events, gallery): the theme's section font, else the heading font. */
+export const sectionClass =
+  "max-w-full [font-family:var(--site-section)] font-normal [overflow-wrap:anywhere]";

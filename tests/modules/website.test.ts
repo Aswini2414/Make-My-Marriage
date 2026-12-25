@@ -174,8 +174,18 @@ async function published() {
 }
 
 describe("theme", () => {
-  it("has the four themes and reads unknown stored values as kalyanam", () => {
-    expect([...THEMES]).toEqual(["kalyanam", "jasmine", "studio", "blush"]);
+  it("has the nine themes and reads unknown stored values as kalyanam", () => {
+    expect([...THEMES]).toEqual([
+      "kalyanam",
+      "jasmine",
+      "studio",
+      "blush",
+      "gopuram",
+      "mayuri",
+      "pushpa",
+      "grace",
+      "linen",
+    ]);
     expect(toTheme("classic")).toBe("kalyanam");
     expect(toTheme(undefined)).toBe("kalyanam");
     expect(toTheme("blush")).toBe("blush");
@@ -191,7 +201,7 @@ describe("GET and PATCH /api/wedding/website", () => {
     const data = (await res.json()).website;
     expect(data).toMatchObject({
       theme: "kalyanam",
-      themes: ["kalyanam", "jasmine", "studio", "blush"],
+      themes: [...THEMES],
       published: false,
       galleryEnabled: false,
       coverFileId: null,
@@ -250,6 +260,142 @@ describe("GET and PATCH /api/wedding/website", () => {
       body: { theme: "blush" },
     });
     expect(res.status).toBe(403);
+  });
+});
+
+describe("wording, language and symbol (PATCH /api/wedding/website)", () => {
+  const read = async (userId: string) => (await (await site(userId)).json()).website;
+
+  it("starts with nothing set: empty texts, no language, no symbol, countdown on", async () => {
+    const { userId } = await member("admin");
+    expect(await read(userId)).toMatchObject({
+      blessingLine: "",
+      hostsLine: "",
+      secondaryLanguage: null,
+      secondaryNames: "",
+      symbol: null,
+      showCountdown: true,
+    });
+  });
+
+  it("saves the six fields for an Admin and a Manager, cleaned", async () => {
+    const a = await member("admin");
+    const m = await member("manager", a.weddingId);
+    const res = await patchSite(m.userId, {
+      blessingLine: "  With the   blessings of our elders ",
+      hostsLine: "Together with their families",
+      secondaryLanguage: "te",
+      secondaryNames: "రాధ & కృష్ణ\u202E",
+      symbol: "lotus",
+      showCountdown: false,
+    });
+    expect(res.status).toBe(200);
+    expect(await read(a.userId)).toMatchObject({
+      blessingLine: "With the blessings of our elders",
+      hostsLine: "Together with their families",
+      secondaryLanguage: "te",
+      secondaryNames: "రాధ & కృష్ణ",
+      symbol: "lotus",
+      showCountdown: false,
+    });
+    expect((await patchSite(a.userId, { symbol: "ganesha" })).status).toBe(200);
+  });
+
+  it("removes a field when it is sent empty or null, and the names go with the language", async () => {
+    const { userId, weddingId } = await member("admin");
+    await patchSite(userId, {
+      blessingLine: "Blessed",
+      secondaryLanguage: "ta",
+      secondaryNames: "ராதா & கிருஷ்ணா",
+      symbol: "om",
+    });
+    await patchSite(userId, { blessingLine: "  ", symbol: null });
+    const stored = (await Wedding.findById(weddingId).lean())!;
+    expect(stored.blessingLine).toBeUndefined();
+    expect(stored.symbol).toBeUndefined();
+    await patchSite(userId, { secondaryLanguage: null });
+    const cleared = (await Wedding.findById(weddingId).lean())!;
+    expect(cleared.secondaryLanguage).toBeUndefined();
+    expect(cleared.secondaryNames).toBeUndefined();
+  });
+
+  it("drops the names when the language changes without new names", async () => {
+    const { userId, weddingId } = await member("admin");
+    await patchSite(userId, { secondaryLanguage: "te", secondaryNames: "రాధ" });
+    // The same language again keeps them.
+    await patchSite(userId, { secondaryLanguage: "te" });
+    expect((await Wedding.findById(weddingId).lean())!.secondaryNames).toBe("రాధ");
+    // A different one removes them; new names with it are kept.
+    await patchSite(userId, { secondaryLanguage: "ta" });
+    const changed = (await Wedding.findById(weddingId).lean())!;
+    expect(changed.secondaryLanguage).toBe("ta");
+    expect(changed.secondaryNames).toBeUndefined();
+    await patchSite(userId, { secondaryLanguage: "ta", secondaryNames: "ராதா" });
+    await patchSite(userId, { secondaryLanguage: "kn", secondaryNames: "ರಾಧಾ" });
+    expect((await Wedding.findById(weddingId).lean())!.secondaryNames).toBe("ರಾಧಾ");
+  });
+
+  it("does not save names without a language", async () => {
+    const { userId, weddingId } = await member("admin");
+    const res = await patchSite(userId, { secondaryNames: "రాధ" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.fields.secondaryNames).toBe("Choose a language first.");
+    // Nor when the same request removes the language.
+    await patchSite(userId, { secondaryLanguage: "te", secondaryNames: "రాధ" });
+    const both = await patchSite(userId, { secondaryLanguage: null, secondaryNames: "రాధ" });
+    expect(both.status).toBe(400);
+    expect((await Wedding.findById(weddingId).lean())!.secondaryNames).toBe("రాధ");
+    // With a language already saved, names alone are fine.
+    expect((await patchSite(userId, { secondaryNames: "కృష్ణ" })).status).toBe(200);
+  });
+
+  it("rejects HTML, web addresses, long texts and unknown choices with a message per field", async () => {
+    const { userId } = await member("admin");
+    for (const [body, field] of [
+      [{ blessingLine: "<b>x</b>" }, "blessingLine"],
+      [{ hostsLine: "see www.example.com" }, "hostsLine"],
+      [{ blessingLine: "a".repeat(81) }, "blessingLine"],
+      [{ hostsLine: "a".repeat(81) }, "hostsLine"],
+      [{ secondaryLanguage: "te", secondaryNames: "ర".repeat(61) }, "secondaryNames"],
+      [{ secondaryLanguage: "xx" }, "secondaryLanguage"],
+      [{ symbol: "star" }, "symbol"],
+    ] as const) {
+      const res = await patchSite(userId, body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect(Object.keys((await res.json()).error.fields)).toContain(field);
+    }
+  });
+
+  it("puts the wording in the public and preview answers (public by design)", async () => {
+    const p = await published();
+    await patchSite(p.userId, {
+      blessingLine: "With love",
+      secondaryLanguage: "ur",
+      secondaryNames: "رادھا & کرشن",
+      symbol: "none",
+      showCountdown: false,
+    });
+    const body = await (await pub(p.slug)).json();
+    expect(body.wedding).toMatchObject({
+      blessingLine: "With love",
+      hostsLine: "",
+      secondaryLanguage: "ur",
+      secondaryNames: "رادھا & کرشن",
+      symbol: "none",
+      showCountdown: false,
+    });
+  });
+
+  it("reads an unknown stored language as none", async () => {
+    const p = await published();
+    await Wedding.collection.updateOne(
+      { _id: p.weddingId },
+      { $set: { secondaryLanguage: "zz", secondaryNames: "x" } },
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const body = await (await pub(p.slug)).json();
+    warn.mockRestore();
+    expect(body.wedding.secondaryLanguage).toBeNull();
   });
 });
 
@@ -712,6 +858,7 @@ describe("cover photo", () => {
     expect(body.wedding).toMatchObject({ coverFocusX: 40, coverFocusY: 20, coverZoom: 1.5 });
     expect(Object.keys(body.wedding).sort()).toEqual(
       [
+        "blessingLine",
         "brideName",
         "coverFit",
         "coverFocusX",
@@ -719,6 +866,11 @@ describe("cover photo", () => {
         "coverUrl",
         "coverZoom",
         "galleryEnabled",
+        "hostsLine",
+        "secondaryLanguage",
+        "secondaryNames",
+        "showCountdown",
+        "symbol",
         "groomName",
         "theme",
         "weddingDate",
@@ -813,6 +965,7 @@ describe("GET /api/public/w/:slug", () => {
     expect(Object.keys(data).sort()).toEqual(["events", "wedding"]);
     expect(Object.keys(data.wedding).sort()).toEqual(
       [
+        "blessingLine",
         "brideName",
         "coverFit",
         "coverFocusX",
@@ -820,6 +973,11 @@ describe("GET /api/public/w/:slug", () => {
         "coverUrl",
         "coverZoom",
         "galleryEnabled",
+        "hostsLine",
+        "secondaryLanguage",
+        "secondaryNames",
+        "showCountdown",
+        "symbol",
         "groomName",
         "theme",
         "weddingDate",

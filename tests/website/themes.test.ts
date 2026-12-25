@@ -30,10 +30,10 @@ describe("theme tokens", () => {
       text: "#17141C",
       accent: "#C8A97E",
     });
-    expect(THEME_LOOKS.kalyanam.mood).toBe("Traditional");
-    expect(THEME_LOOKS.jasmine.mood).toBe("Traditional");
-    expect(THEME_LOOKS.studio.mood).toBe("Modern");
-    expect(THEME_LOOKS.blush.mood).toBe("Modern");
+    expect(THEME_LOOKS.kalyanam.category).toBe("traditional");
+    expect(THEME_LOOKS.jasmine.category).toBe("traditional");
+    expect(THEME_LOOKS.studio.category).toBe("modern");
+    expect(THEME_LOOKS.blush.category).toBe("modern");
   });
 
   it("treats an unknown theme as a bug: loud in tests, a logged default in production", () => {
@@ -53,19 +53,26 @@ describe("theme tokens", () => {
   it("gives every theme a family, a font and a layout the public page can use", () => {
     for (const { look } of THEME_LIST) {
       expect(["traditional", "modern"]).toContain(look.family);
-      expect(look.headingFont).toContain(`--font-${look.font}`);
-      expect(look.mood).toBe(look.family === "modern" ? "Modern" : "Traditional");
+      expect(look.headingFont).toContain(
+        `--font-${look.font.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
+      );
     }
   });
 
-  it("makes the four themes look different", () => {
-    const ps = THEME_LIST.map((t) => t.look.palette);
-    for (const key of ["page", "text"] as const) {
-      expect(new Set(ps.map((p) => p[key])).size).toBe(ps.length);
+  it("makes the nine themes look different", () => {
+    // Gopuram uses Kalyanam's maroon, ivory and gold (the brief's colours), so a theme is told
+    // apart by its whole palette and its ornaments, not by one colour.
+    const looks = THEME_LIST.map((t) => t.look);
+    const signature = (l: (typeof looks)[number]) =>
+      JSON.stringify([l.palette, l.ornaments, l.font, l.fillShape]);
+    expect(new Set(looks.map(signature)).size).toBe(looks.length);
+    // Any two themes differ in the secondary colour or in page and text together.
+    for (const [i, x] of looks.entries()) {
+      for (const y of looks.slice(i + 1)) {
+        const same = (k: "page" | "text" | "accent" | "secondary") => x.palette[k] === y.palette[k];
+        expect(same("secondary") && same("page") && same("text")).toBe(false);
+      }
     }
-    // Kalyanam and Jasmine share the brief's gold; every other pair differs in accent too.
-    const accents = THEME_LIST.filter((t) => t.id !== "jasmine").map((t) => t.look.palette.accent);
-    expect(new Set(accents).size).toBe(accents.length);
     const { studio, blush } = THEME_LOOKS;
     expect(blush.family).toBe(studio.family);
     expect(blush.headingStyle).not.toBe(studio.headingStyle);

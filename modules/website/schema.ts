@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { slug, THEMES } from "@/modules/weddings/schema";
 import { COVER_FITS } from "./cover";
+import { LANGUAGE_CODES } from "./languages";
+import { SYMBOLS } from "./symbols";
+import { WORDING_MAX, wordingField } from "./wording";
 import { youtubeLinkField } from "./youtube";
 
 // Zod schemas for the website routes. See "Wedding website" in docs/api-design.md. No
@@ -11,9 +14,21 @@ export { slug as websiteSlug } from "@/modules/weddings/schema";
 const FILE_MESSAGE = "Choose a photo you have just uploaded.";
 const fileId = z.string({ error: FILE_MESSAGE }).regex(/^[0-9a-f]{24}$/i, FILE_MESSAGE);
 
-/** Theme and gallery toggle: either or both. */
+/**
+ * Theme, gallery toggle and the optional wording: any of them. An empty text clears a wording
+ * field; a null language clears the language and the names with it.
+ */
 export const updateWebsiteSchema = z
-  .object({ theme: z.enum(THEMES, "Choose one of the themes."), galleryEnabled: z.boolean() })
+  .object({
+    theme: z.enum(THEMES, "Choose one of the themes."),
+    galleryEnabled: z.boolean(),
+    blessingLine: wordingField(WORDING_MAX.blessingLine),
+    hostsLine: wordingField(WORDING_MAX.hostsLine),
+    secondaryLanguage: z.enum(LANGUAGE_CODES, "Choose one of the languages.").nullable(),
+    secondaryNames: wordingField(WORDING_MAX.secondaryNames),
+    symbol: z.enum(SYMBOLS, "Choose one of the symbols.").nullable(),
+    showCountdown: z.boolean(),
+  })
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Send at least one field to change.");
 

@@ -147,7 +147,13 @@ One document per workspace. It holds the wedding details and the website setting
 | `coverZoom` | Number | No | 1 to 3, how far the photo is enlarged around the focus point. Missing is read as 1. Same reset and removal |
 | `coverFit` | String | No | `fill` or `fit`. `fill` frames the photo with the three numbers above (it always fills the hero); `fit` shows the whole photo with nothing cropped and keeps the three numbers for when the couple switches back. Missing is read as `fill`, so older weddings need no change. Reset to `fill` when a new cover is set, removed when the cover is removed |
 | `slug` | String | Yes | Unique. Lowercase letters, digits and single hyphens (never at the start or end), 3 to 60 characters. Suggested from the names, such as `priya-weds-ravi`, and editable by Admins only. A change takes effect at once and the old address is not kept or redirected, so it is free for anyone |
-| `theme` | String | Yes | `kalyanam`, `jasmine`, `studio` or `blush`. Default `kalyanam`. A stored value outside this list (an older name) is read as `kalyanam` |
+| `theme` | String | Yes | `kalyanam`, `jasmine`, `gopuram`, `mayuri`, `pushpa`, `grace`, `studio`, `blush` or `linen`. Default `kalyanam`. A stored value outside this list (an older name) is read as `kalyanam` |
+| `blessingLine` | String | No | Optional line above the names on the website, up to 80 characters, plain text (trimmed, control and bidirectional override characters removed, no HTML or web address). Public by design. Missing means nothing is shown |
+| `hostsLine` | String | No | Optional line below the names, same rules, up to 80 characters |
+| `secondaryLanguage` | String | No | `te`, `ta`, `kn`, `ml`, `hi`, `mr`, `gu`, `bn`, `or`, `pa`, `as`, `sa` or `ur`. Missing means no second line. An unknown stored value is read as missing |
+| `secondaryNames` | String | No | The names in that language's script, up to 60 characters, same rules. Only kept while `secondaryLanguage` is set; it is removed when the language is |
+| `symbol` | String | No | `none`, `kalash`, `lotus`, `om`, `ganesha`, `cross`, `rings`, `dove` or `leaf`. Missing means the theme's own symbol; `none` hides it. Kept when the theme changes |
+| `showCountdown` | Boolean | No | Missing is read as `true`: the website shows "N days to go" under the date until the last event has passed |
 | `websitePublished` | Boolean | Yes | Default `false`. When false, the website address shows "not available", exactly as for an address nobody uses. Only Admins change it |
 | `galleryEnabled` | Boolean | Yes | Default `false`. When true, the gallery shows on the website |
 | `rsvpCutoffDate` | String | No | `YYYY-MM-DD`. After it, RSVP answers become read-only |

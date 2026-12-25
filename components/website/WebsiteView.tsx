@@ -15,6 +15,7 @@ import { LookCard } from "./LookCard";
 import { framingFromFields } from "@/modules/website/cover";
 import { PreviewCard } from "./PreviewCard";
 import { StatusCard } from "./StatusCard";
+import { WordingCard } from "./WordingCard";
 import type { Couple, LiveLink, Website } from "./types";
 import { useUnsavedGuard } from "./useUnsavedGuard";
 
@@ -93,9 +94,15 @@ function Page({ couple, isAdmin }: Props) {
     [],
   );
 
+  const markWording = useCallback(
+    (value: boolean) =>
+      setDirty((all) => (all.wording === value ? all : { ...all, wording: value })),
+    [],
+  );
+
   const themeChanged = !!website && !!theme && theme !== website.theme;
   const { dialog } = useUnsavedGuard(
-    themeChanged || dirty.address === true || dirty.links === true,
+    themeChanged || dirty.address === true || dirty.links === true || dirty.wording === true,
   );
 
   // Another card saving must not throw away a theme chosen here but not saved yet.
@@ -154,6 +161,12 @@ function Page({ couple, isAdmin }: Props) {
                 value={theme}
                 onPick={setTheme}
                 onSaved={replaceWithTheme}
+              />
+              <WordingCard
+                website={website}
+                theme={theme}
+                onSaved={replace}
+                onDirty={markWording}
               />
               <CoverCard website={website} couple={couple} coverUrl={coverUrl} onSaved={replace} />
               <GuestsSeeCard couple={couple} />

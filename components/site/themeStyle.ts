@@ -16,6 +16,8 @@ export function themeStyle(look: ThemeLook): CSSProperties {
     "--site-panel": palette.panel,
     "--site-rule": palette.rule,
     "--site-heading": headingFont,
+    "--site-section": look.sectionFont ?? headingFont,
+    fontFamily: look.bodyFont,
     "--site-marigold": FLOWER_COLOURS.marigold,
     "--site-jasmine": FLOWER_COLOURS.jasmine,
     ...coverFrameVars(look.family),

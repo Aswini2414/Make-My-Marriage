@@ -14,6 +14,7 @@ import type { ThemeLook } from "@/modules/website/themes";
 import { OliveBranch, JasmineSprig } from "./art/Ornaments";
 import { CoverImage } from "./CoverImage";
 import { headingClass } from "./parts";
+import type { HeroSlots } from "./wording";
 import { useImageSize } from "./useImageSize";
 
 type Props = {
@@ -28,6 +29,8 @@ type Props = {
   /** In the settings page's previews: no scroll cue, and the names are not a page heading. */
   preview?: boolean;
   priority?: boolean;
+  /** The couple's optional wording and symbol, drawn around the names (never on the photo). */
+  slots?: HeroSlots;
   /** Told the photo's own size when it is known (the adjuster uses it too). */
   onSize?: (size: Size) => void;
   onError?: () => void;
@@ -81,6 +84,7 @@ function Hero({
   alt,
   preview = false,
   priority = true,
+  slots,
   onSize,
   onError,
 }: Props) {
@@ -142,9 +146,14 @@ function Hero({
             split ? "@3xl:py-0" : ""
           }`}
         >
-          <Illustration look={look} />
+          {/* A chosen symbol replaces the little emblem; "none" removes it (the modern themes keep their olive line). */}
+          {slots?.symbol ??
+            (!slots || look.family === "modern" ? <Illustration look={look} /> : null)}
+          {slots?.blessing}
           <Name className={`${headingClass} text-4xl leading-tight @3xl:text-6xl`}>{couple}</Name>
+          {slots?.mid}
           <p className="text-lg text-(--site-muted)">{date}</p>
+          {slots?.countdown}
           {!preview && (
             <a
               href="#welcome"
