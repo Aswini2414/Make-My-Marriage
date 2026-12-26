@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ART } from "./art";
 import { WeddingSite } from "@/components/site/WeddingSite";
 import { THEMES, type Theme } from "@/modules/weddings/schema";
 import type { PublicWebsite } from "@/modules/website/public";
@@ -60,7 +61,7 @@ const site = (
 afterEach(cleanup);
 const TODAY = "2026-11-19";
 const draw = (s: PublicWebsite, theme: Theme, today = TODAY) =>
-  render(<WeddingSite site={s} theme={theme} today={today} />);
+  render(<WeddingSite site={s} theme={theme} art={ART[theme]} today={today} />);
 
 describe.each(THEMES)("the %s theme: wording", (theme) => {
   it("renders nothing extra when the wording is empty (no sample text, no countdown text of its own)", () => {

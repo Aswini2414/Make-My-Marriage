@@ -108,17 +108,52 @@ export function LookCard({ website, couple, value, onPick, onSaved }: Props) {
               />
               <span
                 aria-hidden="true"
-                className="mb-2.5 flex h-20 items-center justify-center rounded-input border"
-                style={{ background: look.palette.page, borderColor: look.palette.soft }}
+                data-tile-preview
+                className="mb-2.5 block overflow-hidden rounded-input border"
+                style={{ borderColor: look.palette.rule }}
               >
-                <span className="flex flex-col items-center gap-1.5">
-                  <span style={headingStyle(look, "22px")}>{initials(couple)}</span>
-                  <span className="flex gap-1">
-                    {[look.palette.accent, look.palette.secondary, look.palette.soft].map((c) => (
-                      <span key={c} className="size-2 rounded-full" style={{ background: c }} />
-                    ))}
+                {/* The hero band with the names panel, then the tinted band with the event medallions and the footer band: the theme's own colours. */}
+                <span
+                  className="flex h-14 items-center justify-center"
+                  style={{
+                    background: `linear-gradient(160deg, ${look.celebration.hero.from}, ${look.celebration.hero.via ?? look.celebration.hero.from}, ${look.celebration.hero.to})`,
+                  }}
+                >
+                  <span
+                    className="flex flex-col items-center rounded px-3 py-0.5"
+                    style={{
+                      background: look.palette.page,
+                      border: `1px solid ${look.celebration.deco.c}`,
+                    }}
+                  >
+                    <span
+                      className="size-1.5 rotate-45"
+                      style={{ background: look.celebration.deco.c }}
+                    />
+                    <span style={headingStyle(look, "17px")}>{initials(couple)}</span>
                   </span>
                 </span>
+                <span
+                  className="flex items-center justify-center gap-1 py-1.5"
+                  style={{ background: look.palette.soft }}
+                >
+                  {(["haldi", "mehendi", "wedding", "reception"] as const).map((kind) => (
+                    <span
+                      key={kind}
+                      className="size-3 rounded-full border"
+                      style={{
+                        background: look.celebration.medallions[kind].bg,
+                        borderColor: look.celebration.medallions[kind].ring,
+                      }}
+                    />
+                  ))}
+                </span>
+                <span
+                  className="block h-2"
+                  style={{
+                    background: `linear-gradient(${look.celebration.footer.from}, ${look.celebration.footer.to})`,
+                  }}
+                />
               </span>
               <span className="block text-[13px] font-medium text-ink">{look.label}</span>
               <span className="block text-xs text-ink-secondary">

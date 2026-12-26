@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { SiteMessage } from "@/components/site/SiteMessage";
+import { loadThemeArt } from "@/components/site/themeArt";
 import { WeddingSite } from "@/components/site/WeddingSite";
 import { clientIpFromHeaders } from "@/lib/api";
 import { maybeUser } from "@/lib/page-access";
@@ -38,10 +39,12 @@ export default async function WeddingWebsitePage(props: PageProps<"/w/[slug]">) 
   }
 
   const asked = typeof query.theme === "string" ? query.theme : undefined;
+  const theme = shownTheme(page.site.wedding.theme, asked, process.env.NODE_ENV === "production");
   return (
     <WeddingSite
       site={page.site}
-      theme={shownTheme(page.site.wedding.theme, asked, process.env.NODE_ENV === "production")}
+      theme={theme}
+      art={await loadThemeArt(theme)}
       preview={page.status === "preview"}
     />
   );

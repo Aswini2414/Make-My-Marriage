@@ -18,18 +18,31 @@ describe("theme tokens", () => {
     }
   });
 
-  it("uses the palettes from the brief", () => {
-    expect(THEME_LOOKS.kalyanam.palette).toMatchObject({
-      text: "#5A1E2B",
-      page: "#FBF6EE",
-      accent: "#B8914F",
-      secondary: "#2F4A3A",
-    });
-    expect(THEME_LOOKS.studio.palette).toMatchObject({
-      page: "#FFFFFF",
-      text: "#17141C",
-      accent: "#C8A97E",
-    });
+  it("uses the colours of the celebration brief (7I)", () => {
+    const c = (t: keyof typeof THEME_LOOKS) => THEME_LOOKS[t].celebration;
+    expect(c("kalyanam").hero).toMatchObject({ from: "#6E1419", to: "#8B1E24", dark: true });
+    expect(c("kalyanam").deco).toMatchObject({ a: "#8B1E24", b: "#D49B27", c: "#F4C44E" });
+    expect(c("jasmine").hero).toMatchObject({ from: "#1E4D3B", to: "#2D6A4F" });
+    expect(c("blush").hero).toMatchObject({ from: "#9E3B52", via: "#C25970", to: "#E88D72" });
+    expect(c("studio").hero).toMatchObject({ from: "#0E2A2B", to: "#1E1328", dark: true });
+    expect(c("studio").deco).toMatchObject({ b: "#D4AF37", c: "#F1D98A" });
+    expect(THEME_LOOKS.studio.palette.page).toBe("#FAF7F2");
+    expect(THEME_LOOKS.studio.palette.soft).toBe("#F9EFF2");
+    expect(c("gopuram").hero.from).toBe("#5A1E2B");
+    expect(c("gopuram").deco.b).toBe("#B8914F");
+    expect(c("mayuri").hero).toMatchObject({ from: "#0F6B6B", to: "#1F7A4D" });
+    expect(c("mayuri").deco.b).toBe("#A12B6A");
+    expect(c("pushpa").deco).toMatchObject({ a: "#3F6B4A", b: "#D97A8B", c: "#E8A33D" });
+    expect(c("grace").deco).toMatchObject({ a: "#5C7A62", b: "#7C93AE", c: "#C8A97E" });
+    expect(THEME_LOOKS.linen.palette).toMatchObject({ page: "#F7F2EA", text: "#2B2B2B" });
+    expect(THEME_LOOKS.linen.palette.accent).toBe("#B5714F");
+    // Dark heroes show their colour around a Fit photo.
+    for (const t of ["kalyanam", "gopuram", "mayuri", "studio"] as const) {
+      expect(THEME_LOOKS[t].heroFit).toBe("hero");
+    }
+    for (const t of ["jasmine", "blush", "pushpa", "grace", "linen"] as const) {
+      expect(THEME_LOOKS[t].heroFit).toBe("panel");
+    }
     expect(THEME_LOOKS.kalyanam.category).toBe("traditional");
     expect(THEME_LOOKS.jasmine.category).toBe("traditional");
     expect(THEME_LOOKS.studio.category).toBe("modern");

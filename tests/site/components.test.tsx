@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { SiteMessage } from "@/components/site/SiteMessage";
 import { LiveStream } from "@/components/site/LiveStream";
 import { eventMapUrl } from "@/components/site/parts";
+import { ART } from "./art";
 import { WeddingSite } from "@/components/site/WeddingSite";
 import { formatEventWhen } from "@/lib/dates";
 import type { PublicEvent, PublicWebsite } from "@/modules/website/public";
@@ -74,7 +75,13 @@ const text = () => document.body.textContent ?? "";
 
 describe.each(THEMES)("the %s theme", (theme) => {
   it("shows the names, date, events and the one welcome line", () => {
-    render(<WeddingSite site={site({}, [event(), event({ name: "Reception" })])} theme={theme} />);
+    render(
+      <WeddingSite
+        site={site({}, [event(), event({ name: "Reception" })])}
+        theme={theme}
+        art={ART[theme]}
+      />,
+    );
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Radha &\s*Krishna/);
     expect(screen.getByText("14 February 2027")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Haldi" })).toBeInTheDocument();
@@ -91,7 +98,13 @@ describe.each(THEMES)("the %s theme", (theme) => {
   });
 
   it("describes the cover photo by the couple's names and loads it first", () => {
-    render(<WeddingSite site={site({ coverUrl: "/api/public/w/x/cover?v=1" })} theme={theme} />);
+    render(
+      <WeddingSite
+        site={site({ coverUrl: "/api/public/w/x/cover?v=1" })}
+        theme={theme}
+        art={ART[theme]}
+      />,
+    );
     const img = screen.getByRole("img", { name: "Radha & Krishna" });
     expect(img).toHaveAttribute("src", "/api/public/w/x/cover?v=1");
     expect(img).toHaveAttribute("width");
@@ -106,7 +119,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
       coverFocusY: 70,
       coverZoom: 2,
     });
-    const { container } = render(<WeddingSite site={framed} theme={theme} />);
+    const { container } = render(<WeddingSite site={framed} theme={theme} art={ART[theme]} />);
     const img = screen.getByRole("img", { name: "Radha & Krishna" });
     expect(img).toHaveClass("object-cover");
     expect(img.style.objectPosition).toBe("30% 70%");
@@ -126,7 +139,13 @@ describe.each(THEMES)("the %s theme", (theme) => {
   });
 
   it("uses the defaults for a site that was never framed", () => {
-    render(<WeddingSite site={site({ coverUrl: "/api/public/w/x/cover?v=1" })} theme={theme} />);
+    render(
+      <WeddingSite
+        site={site({ coverUrl: "/api/public/w/x/cover?v=1" })}
+        theme={theme}
+        art={ART[theme]}
+      />,
+    );
     const img = screen.getByRole("img", { name: "Radha & Krishna" });
     expect(img.style.objectPosition).toBe("50% 35%");
     expect(img.style.transform).toBe("");
@@ -137,7 +156,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
     const fitSite = () => site({ coverUrl: COVER, coverFit: "fit" });
 
     it("draws the whole photo with one image and no blur, whatever the theme", () => {
-      const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
+      const { container } = render(<WeddingSite site={fitSite()} theme={theme} art={ART[theme]} />);
       const photo = screen.getByRole("img", { name: "Radha & Krishna" });
       expect(photo).toHaveAttribute("src", COVER);
       expect(photo).not.toHaveClass("object-cover");
@@ -160,7 +179,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
     });
 
     it("puts the photo on the theme's side, in the theme's frame, with a hidden illustration", () => {
-      const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
+      const { container } = render(<WeddingSite site={fitSite()} theme={theme} art={ART[theme]} />);
       const hero = container.querySelector("[data-fit-hero]")!;
       const look = THEME_LOOKS[theme];
       expect(hero).toHaveAttribute("data-side", look.photoSide);
@@ -180,7 +199,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
     });
 
     it("never puts the names or the date on the photo", () => {
-      const { container } = render(<WeddingSite site={fitSite()} theme={theme} />);
+      const { container } = render(<WeddingSite site={fitSite()} theme={theme} art={ART[theme]} />);
       const frame = container.querySelector("[data-cover-frame]")!;
       const names = screen.getByRole("heading", { level: 1 });
       expect(frame.contains(names)).toBe(false);
@@ -195,7 +214,9 @@ describe.each(THEMES)("the %s theme", (theme) => {
     });
 
     it("keeps fill's overlay layout when the mode is fill", () => {
-      const { container } = render(<WeddingSite site={site({ coverUrl: COVER })} theme={theme} />);
+      const { container } = render(
+        <WeddingSite site={site({ coverUrl: COVER })} theme={theme} art={ART[theme]} />,
+      );
       expect(container.querySelector("[data-cover-backdrop]")).toBeNull();
       const photo = screen.getByRole("img", { name: "Radha & Krishna" });
       expect(photo).toHaveClass("object-cover");
@@ -215,6 +236,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
         <WeddingSite
           site={site({ coverUrl: COVER, coverFit: "cover" as unknown as "fill" })}
           theme={theme}
+          art={ART[theme]}
         />,
       );
       expect(screen.getByRole("img", { name: "Radha & Krishna" })).toHaveClass("object-cover");
@@ -222,13 +244,15 @@ describe.each(THEMES)("the %s theme", (theme) => {
   });
 
   it("draws a scene instead when there is no cover photo", () => {
-    render(<WeddingSite site={site()} theme={theme} />);
+    render(<WeddingSite site={site()} theme={theme} art={ART[theme]} />);
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
   it("copes with missing dress code, address, map link and venue", () => {
     const bare = event({ dressCode: undefined, address: undefined, mapLink: undefined });
-    render(<WeddingSite site={site({}, [{ ...bare, venueName: "" }])} theme={theme} />);
+    render(
+      <WeddingSite site={site({}, [{ ...bare, venueName: "" }])} theme={theme} art={ART[theme]} />,
+    );
     expect(text()).not.toContain("Dress code");
     expect(screen.queryByRole("link", { name: /Open in Maps/ })).not.toBeInTheDocument();
     expect(text()).not.toMatch(/undefined|null/);
@@ -237,7 +261,13 @@ describe.each(THEMES)("the %s theme", (theme) => {
   // jsdom has no layout, so this pins the class that lets one very long word wrap.
   it("lets a very long name or event name wrap instead of widening the page", () => {
     const long = "W".repeat(60);
-    render(<WeddingSite site={site({ groomName: long }, [event({ name: long })])} theme={theme} />);
+    render(
+      <WeddingSite
+        site={site({ groomName: long }, [event({ name: long })])}
+        theme={theme}
+        art={ART[theme]}
+      />,
+    );
     for (const level of [1, 3]) {
       const heading = screen.getByRole("heading", { level });
       expect(heading).toHaveClass("[overflow-wrap:anywhere]", "max-w-full");
@@ -246,16 +276,18 @@ describe.each(THEMES)("the %s theme", (theme) => {
   });
 
   it("never stacks two dividers when there are no events", () => {
-    render(<WeddingSite site={site({ galleryEnabled: true }, [])} theme={theme} />);
+    render(
+      <WeddingSite site={site({ galleryEnabled: true }, [])} theme={theme} art={ART[theme]} />,
+    );
     const dividers = document.querySelectorAll("main > div[aria-hidden='true']");
     expect(dividers.length).toBeLessThanOrEqual(1);
   });
 
   it("shows the gallery section only when the gallery is on", () => {
-    const { unmount } = render(<WeddingSite site={site()} theme={theme} />);
+    const { unmount } = render(<WeddingSite site={site()} theme={theme} art={ART[theme]} />);
     expect(screen.queryByRole("heading", { name: "Photo gallery" })).not.toBeInTheDocument();
     unmount();
-    render(<WeddingSite site={site({ galleryEnabled: true })} theme={theme} />);
+    render(<WeddingSite site={site({ galleryEnabled: true })} theme={theme} art={ART[theme]} />);
     expect(screen.getByRole("heading", { name: "Photo gallery" })).toBeInTheDocument();
   });
 
@@ -265,6 +297,7 @@ describe.each(THEMES)("the %s theme", (theme) => {
       <WeddingSite
         site={site({}, [event(), event({ name: "Muhurtham", youtubeEmbedUrl: EMBED })])}
         theme={theme}
+        art={ART[theme]}
       />,
     );
     expect(screen.getAllByText("Watch live")).toHaveLength(1);
@@ -288,6 +321,7 @@ describe("the live badge, the banner and links", () => {
       <WeddingSite
         site={site({}, [event({ youtubeEmbedUrl: EMBED, isLiveNow: true })])}
         theme="kalyanam"
+        art={ART.kalyanam}
       />,
     );
     expect(screen.getByText("Live now")).toBeInTheDocument();
@@ -307,7 +341,7 @@ describe("the live badge, the banner and links", () => {
   });
 
   it("opens the event's map link in a new tab, safely", () => {
-    render(<WeddingSite site={site()} theme="studio" />);
+    render(<WeddingSite site={site()} theme="studio" art={ART.studio} />);
     const link = screen.getByRole("link", { name: /Open in Maps: Haldi/ });
     expect(link).toHaveAttribute("href", "https://maps.google.com/?q=home");
     expect(link).toHaveAttribute("target", "_blank");
@@ -321,10 +355,10 @@ describe("the live badge, the banner and links", () => {
   });
 
   it("shows the preview banner with a way back, only in preview", () => {
-    const { unmount } = render(<WeddingSite site={site()} theme="blush" />);
+    const { unmount } = render(<WeddingSite site={site()} theme="blush" art={ART.blush} />);
     expect(screen.queryByText("Preview, not published")).not.toBeInTheDocument();
     unmount();
-    render(<WeddingSite site={site()} theme="blush" preview />);
+    render(<WeddingSite site={site()} theme="blush" art={ART.blush} preview />);
     const banner = screen.getByText("Preview, not published").parentElement!;
     expect(within(banner).getByRole("link", { name: "Back to Website" })).toHaveAttribute(
       "href",

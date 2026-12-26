@@ -160,6 +160,62 @@
     visibility: hidden;
     animation: fit-reveal 0s 1.5s forwards;
   }
+
+  /* The theme artwork's gentle motion: transform and opacity only, no script. Every animation of
+     the artwork is here, so under reduced motion (or ?motion=off in the dev gallery) the
+     decoration rests where it is drawn. */
+  .site:not(.motion-off) .site-drift {
+    animation: site-fall var(--dur, 16s) linear var(--delay, 0s) infinite;
+  }
+  .site:not(.motion-off) .site-twinkle {
+    animation: site-twinkle var(--dur, 3.4s) ease-in-out var(--delay, 0s) infinite;
+  }
+  .site:not(.motion-off) .site-sway {
+    animation: site-sway var(--dur, 7s) ease-in-out var(--delay, 0s) infinite alternate;
+    transform-origin: 50% 0;
+  }
+  /* A hidden tab pauses it (the site root gets data-paused, see MotionGuard). */
+  .site[data-paused] .site-drift,
+  .site[data-paused] .site-twinkle,
+  .site[data-paused] .site-sway {
+    animation-play-state: paused;
+  }
+
+  @keyframes site-fall {
+    0% {
+      transform: translate3d(0, 0, 0) rotate(var(--rot, 0deg));
+      opacity: 0;
+    }
+    12% {
+      opacity: 0.9;
+    }
+    88% {
+      opacity: 0.9;
+    }
+    100% {
+      transform: translate3d(var(--dx, 20px), 60svh, 0) rotate(calc(var(--rot, 0deg) + 220deg));
+      opacity: 0;
+    }
+  }
+  @keyframes site-twinkle {
+    0%,
+    100% {
+      transform: scale(0.7);
+      opacity: 0.45;
+    }
+    50% {
+      transform: scale(1.1);
+      opacity: 1;
+    }
+  }
+  @keyframes site-sway {
+    from {
+      transform: rotate(-1.2deg);
+    }
+    to {
+      transform: rotate(1.2deg);
+    }
+  }
 }
 
 @keyframes fit-reveal {

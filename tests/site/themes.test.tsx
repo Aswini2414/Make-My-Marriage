@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ART } from "./art";
 import { WeddingSite } from "@/components/site/WeddingSite";
 import { THEMES } from "@/modules/weddings/schema";
 import type { PublicWebsite } from "@/modules/website/public";
@@ -62,7 +63,7 @@ describe.each(THEMES)("the %s public site", (theme) => {
   const p = look.palette;
 
   it("renders the names, date and events with its own palette and font", () => {
-    const { container } = render(<WeddingSite site={site} theme={theme} />);
+    const { container } = render(<WeddingSite site={site} theme={theme} art={ART[theme]} />);
     const root = container.firstElementChild as HTMLElement;
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/Radha &\s*Krishna/);
     expect(screen.getByText("14 February 2027")).toBeInTheDocument();
@@ -112,7 +113,9 @@ describe.each(THEMES)("the %s public site", (theme) => {
 
   it("draws the names in the theme's own text colour on its page colour when the whole photo shows", () => {
     // In fit the hero text sits on the page, not the photo: text and muted on page, AA.
-    const { container } = render(<WeddingSite site={cover("fit")} theme={theme} />);
+    const { container } = render(
+      <WeddingSite site={cover("fit")} theme={theme} art={ART[theme]} />,
+    );
     const frame = container.querySelector("[data-cover-frame]")!;
     const names = screen.getByRole("heading", { level: 1 });
     expect(frame.contains(names)).toBe(false);
@@ -126,7 +129,9 @@ describe.each(THEMES)("the %s public site", (theme) => {
   });
 
   it("keeps the light-on-wash text of fill readable: a deep wash of the text colour", () => {
-    const { container } = render(<WeddingSite site={cover("fill")} theme={theme} />);
+    const { container } = render(
+      <WeddingSite site={cover("fill")} theme={theme} art={ART[theme]} />,
+    );
     expect(container.querySelector("[data-cover-fit]")).toBeNull();
     expect(contrast(p.page, p.text)).toBeGreaterThanOrEqual(4.5);
     const wash = (hex: string, over: string, alpha: number) =>

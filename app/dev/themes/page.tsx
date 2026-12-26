@@ -4,7 +4,7 @@ import { THEMES } from "@/modules/weddings/schema";
 
 // Development only: every theme side by side, drawn in frames of real width (iframes, so the
 // page's own breakpoints apply). 404 in production, before anything else.
-// `?symbol=off` and `?countdown=off` switch those off in every frame.
+// `?symbol=off`, `?countdown=off` and `?motion=off` switch those off in every frame.
 export const dynamic = "force-dynamic";
 
 const WIDTHS = [360, 1440] as const;
@@ -12,7 +12,11 @@ const WIDTHS = [360, 1440] as const;
 export default async function ThemeGallery(props: PageProps<"/dev/themes">) {
   if (process.env.NODE_ENV === "production") notFound();
   const q = await props.searchParams;
-  const extra = [q.symbol === "off" && "symbol=off", q.countdown === "off" && "countdown=off"]
+  const extra = [
+    q.symbol === "off" && "symbol=off",
+    q.countdown === "off" && "countdown=off",
+    q.motion === "off" && "motion=off",
+  ]
     .filter(Boolean)
     .join("&");
   return (
@@ -20,7 +24,8 @@ export default async function ThemeGallery(props: PageProps<"/dev/themes">) {
       <h1>Theme gallery</h1>
       <p>
         Made-up data. <a href="?">All on</a> · <a href="?symbol=off">symbol off</a> ·{" "}
-        <a href="?countdown=off">countdown off</a>
+        <a href="?countdown=off">countdown off</a> ·{" "}
+        <a href="?motion=off">motion off (as under reduced motion)</a>
       </p>
       {THEMES.map((theme) => (
         <section key={theme} id={theme} style={{ marginBottom: 48 }}>

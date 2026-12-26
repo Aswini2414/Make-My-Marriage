@@ -98,9 +98,10 @@ export function WatchLive({
 /** A plain link down the page: no script. */
 export function ScrollCue({ className, children }: { className: string; children: ReactNode }) {
   return (
-    <a href="#welcome" className={className}>
-      <span className="text-[11px] font-semibold tracking-widest">Scroll</span>
-      {children}
+    <a href="#welcome" aria-label="Go to the welcome message" className={className}>
+      <span aria-hidden="true" className="flex items-center">
+        {children}
+      </span>
     </a>
   );
 }

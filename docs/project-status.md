@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 25, 2026 (Phase 7, step 7H: five new themes, wording, symbols and regional languages) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
+**Last updated:** Dec 25, 2026 (Phase 7, step 7I: the celebration look for all nine themes) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -16,13 +16,26 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 4. Invitations and RSVP | ✅ Done (4A backend, 4B guest page, 4C Invitations page) |
 | 5. Money: expenses and gifts | ✅ Done (5A–5D) |
 | 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
-| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C, 7E, 7F, 7G, 7H); done once checked in the browser |
+| 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C, 7E, 7F, 7G, 7H, 7I); done once checked in the browser |
 | 8. Photo sharing | ⬜ Not started |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** commit 7H when asked, check the new themes (`/dev/themes`), the cover photo (Fill and Fit) and `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** commit 7I when asked, check the nine themes (`/dev/themes`), the cover photo (Fill and Fit) and `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 7, step 7I: the celebration look for all nine themes
+
+- **Each theme follows its newest Stitch "Celebration" screen:** a gradient hero band with a glow and a bordered names panel, alternating light and tinted section bands, event cards with a soft shadow and a coloured icon medallion, "Watch live" and "Open in Maps" pills, and a decorated footer band ending "Made with Make My Marriage". Palettes come from the brief and live in `modules/website/themes.ts` (`celebration` tokens, `heroFit`, and `surfacesFor()` which lists every text/background pair for the contrast test).
+- **Layout:** `components/site/shell.tsx` (hero band, bands, footer band), `events.tsx` (cards), `sections.tsx`. `Traditional.tsx` and `Modern.tsx` now export only the hero. Photo behaviour from 7E to 7G is unchanged; decorations sit under the content, never over the photo or names; arch, floral-arch and window shapes are Fill-only; the dark-hero themes (Kalyanam, Gopuram, Mayuri, Studio) use the hero colour behind a Fit photo.
+- **Artwork:** original inline SVG, one server-only module per theme (`components/site/themes/<theme>/`), loaded by `loadThemeArt` so a page carries only its own theme's art. Shared pieces are in `components/site/art/` (kit, parts, event icons). Phones (under 768 px) drop the side garlands and large corner pieces. Size budget 60 KB gzipped per theme (measured: all under 4 KB), enforced by `tests/site/art-budget.test.tsx`, which `npm run build` runs first (`prebuild` → `scripts/art-budget.mjs`; skipped when vitest is not installed, e.g. `npm ci --omit=dev`).
+- **Motion:** CSS transform and opacity only, inside `prefers-reduced-motion: no-preference`; at most 12 animated items on desktop and 6 on phones; paused when the tab is hidden (`MotionGuard`); `?motion=off` on the dev gallery switches it off for checking.
+- **Event icons** (`modules/website/eventIcon.ts`) are picked from the event name: haldi, mehendi, sangeet, wedding/muhurtham, reception, church, else neutral. **Studio monogram** (`modules/website/monogram.ts`) is the first letter of each name; it is hidden when either is missing. No new fields; the public payload is unchanged; the "Scroll" word is gone (an aria-hidden chevron remains).
+- **Admin theme tiles** show the new palette: hero band, panel, medallion dots and footer strip.
+- Tests: all nine themes render names, date, events, live link and footer; AA contrast on every pair; icon matching; monogram cases; phone variants; reduced motion; only the active theme's art and fonts; art budget; `/dev/themes` 404 in production; every earlier test passes.
+- **View locally:** `npm run dev`, then `/dev/themes` (all nine at 360 and 1440 px), `/dev/themes/<theme>?cover=none|fill|fit-portrait|fit-landscape` (add `&motion=off`), or a real site at `/w/<slug>?theme=<theme>` (development only).
+- **Not matched from the designs:** the city, sample names, events and dress codes; the "Scroll" word; the "86 days" example; tab bars and "Theme 01" captions; the designs' watercolour and mesh textures (ours are flat inline SVG); Material Symbols icons (ours are original SVG, so shapes differ slightly); some ornaments are simpler than the designs; art hidden on phones still counts toward page weight (CSS hides it).
+- 7I is committed.
 
 ### Phase 7, step 7H: five new themes, optional wording, symbols and regional languages
 
@@ -37,7 +50,7 @@ This file tracks how far the build has got. It is a progress log, not a design d
 - Social previews are unchanged: the title is the names, the description is the date line only; blessing text is never in them.
 - Tests: wording and language rules, the schema, symbols per theme, countdown cases, every theme rendering the wording, fonts per language, Urdu direction, the picker and chips, the API for the six fields (Admin and Manager, 400s, clearing, names without a language, public payload), `/dev/themes` 404 in production. Checked in a production build in a real browser (throwaway database): nine themes x no photo, Fill, Fit portrait and Fit landscape x 360 and 1440 px, with Telugu names: no sideways scroll, names, blessing, hosts, countdown and footer present; an Urdu site; the settings page at 1440 and 390 px.
 - **Not matched from the Stitch screens:** the city under the date (no city is stored); the countdown counts to the first event day, so the design's "86 days" example differs; the photos in the designs are placeholders; watercolour and gradient textures are flat translucent inline SVG; the settings theme tiles show initials in a fallback font for Pushpa (its script font only loads on the public site). Design-only chrome (spec bar, "Theme 01" captions, hex chips, viewport labels, phone bezel) was not built.
-- Phase 7 is done once you have checked the site in the browser. 7H is not committed yet.
+- Phase 7 is done once you have checked the site in the browser. 7H is committed (`20b26ff`).
 
 ### Phase 7, step 7G: the whole photo by layout, no blur
 
@@ -574,6 +587,7 @@ Approved changes or choices not obvious from the design docs. Newest first.
 | Date | Decision |
 | --- | --- |
 | Dec 25, 2026 | **Nine themes and optional wording (7H) — PRD change.** The PRD's "3 to 4 themes" became nine (Kalyanam, Jasmine, Studio, Blush, Gopuram, Mayuri, Pushpa, Grace, Linen), and the website gained optional wording the couple can add: a blessing line, a hosts line, the names in one of 13 regional languages, a symbol (including Ganesha, default per theme) and a countdown switch. All of it is empty or off by default, public by design, and plain text only (no HTML or web addresses). Docs updated in order: api-design, database-design, system-design, prd. Gopuram's palette is the one the design gives and so matches Kalyanam's maroon, ivory and gold; the two differ in ornaments, shapes and secondary colour. Text-bearing colours were darkened where a design colour failed AA (decorative colours stay). |
+| Dec 25, 2026 | **Celebration look for all nine themes (7I) — design change.** Each theme follows its newest Stitch "Celebration" screen: hero band with a bordered panel, alternating section bands, event cards with a coloured icon medallion, a decorated footer band, per-theme artwork behind the content and gentle motion (system-design.md, "Celebration look"). No new fields, no API or payload change, PRD unchanged (it lists themes by name and category only). Decisions: theme artwork is server-only and loaded per theme (60 KB gzipped budget per theme, checked in `npm test` and before `next build`); bright decorative colours never carry text; motion is CSS only, off under reduced motion, at most 12 items on computers and 6 on phones; event icons come from the event's name; Studio's monogram needs a letter in both names. |
 | Dec 17, 2026 | **Cover photo framing (7E).** (1) The photo is never cropped; only a focus point and zoom are stored. (2) Previews use each theme family's own frame shapes (Traditional 16:9 and 9:19, Modern 7:6 and 1:1), shared with the heroes, because the four themes' heroes are not one shape. (3) Arrow keys move the view (the focus point), so the photo shifts the other way. (4) `PATCH cover` must name the current `fileId`. |
 | Dec 22, 2026 | **Whole photo without blur (7G).** (1) The blur is removed: the whole photo is shown by layout (split card, clamped frame, phone stack), from one shared module used by the hero and both previews. (2) The photo's size is read in the browser when it loads (no schema change); the hero waits for it, up to 1.5 s. (3) Names and date only (no city is stored). (4) Previews in Fit are scaled copies of the real hero. (5) Theme tokens `photoSide` and `frame`. |
 | Dec 22, 2026 | **Whole-photo mode (7F).** (1) `coverFit` is optional in the cover PATCH (an older cached client still saves), with the three numbers always sent, so switching modes never loses the fill settings. (2) A small photo is never enlarged in Fit. (3) The soft background is a second `<img>` with the same address (one download), not a CSS background. (4) Modern desktop keeps its split in Fit, since its names are already beside the photo. (5) The Traditional Fill wash is 80% (was 70%) to pass AA. |

@@ -117,7 +117,7 @@ function Hero({
       >
         <div
           data-fit-frame
-          className={`relative aspect-(--fit-phone) w-full bg-(--site-page) @3xl:aspect-(--fit-desktop) @3xl:max-h-(--fit-max-h) @3xl:justify-self-center @3xl:rounded-lg @3xl:shadow-[0_12px_32px_-14px_color-mix(in_srgb,var(--site-text)_35%,transparent)] ${FRAME[look.frame]} ${
+          className={`relative aspect-(--fit-phone) w-full bg-(--site-fit-bg) @3xl:aspect-(--fit-desktop) @3xl:max-h-(--fit-max-h) @3xl:justify-self-center @3xl:rounded-lg @3xl:shadow-[0_12px_32px_-14px_color-mix(in_srgb,var(--site-text)_35%,transparent)] ${FRAME[look.frame]} ${
             split ? "@3xl:w-(--fit-card-w)" : ""
           } ${split && right ? "@3xl:order-2" : ""} ${failed ? "hidden" : ""}`}
         >
@@ -157,10 +157,10 @@ function Hero({
           {!preview && (
             <a
               href="#welcome"
+              aria-label="Go to the welcome message"
               className="mt-6 flex flex-col items-center gap-1 text-(--site-muted)"
             >
-              <span className="text-[11px] font-semibold tracking-widest">Scroll</span>
-              <ArrowDownwardIcon className="text-base" />
+              <ArrowDownwardIcon aria-hidden="true" className="text-base" />
             </a>
           )}
         </div>
