@@ -3,15 +3,19 @@ import { z } from "zod";
 // Zod schemas and limits for the files routes. See "files" in docs/database-design.md.
 // No server-only imports: the dev page may use the limits.
 
-export const PURPOSES = ["receipt", "cover", "photo"] as const;
+export const PURPOSES = ["receipt", "cover", "photo", "photo-thumb"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
-/** What each purpose may upload now. `photo` is reserved for Phase 8 (guest uploads). */
+/**
+ * What each purpose may upload through `/api/files/upload-url`. A guest's photo and its thumbnail
+ * are never uploaded by a member: they only come from the public upload routes (modules/photos).
+ */
 export const ALLOWED_TYPES: Record<Purpose, readonly string[]> = {
   receipt: ["image/jpeg", "image/png", "image/webp"],
   // The wedding website's cover photo. The browser shrinks it; the server keeps the 5 MB cap.
   cover: ["image/jpeg", "image/png", "image/webp"],
   photo: [],
+  "photo-thumb": [],
 };
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;

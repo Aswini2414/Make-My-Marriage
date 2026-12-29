@@ -97,12 +97,12 @@ export function createUploadUrl(key: string, contentType: string) {
   }));
 }
 
-/** A URL for viewing a private object (10 minutes). */
-export function createDownloadUrl(key: string) {
+/** A URL for viewing a private object (10 minutes unless a shorter time is asked for). */
+export function createDownloadUrl(key: string, ttlSeconds = DOWNLOAD_URL_TTL_SECONDS) {
   assertKey(key);
   return guarded("download url", () =>
     getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
-      expiresIn: DOWNLOAD_URL_TTL_SECONDS,
+      expiresIn: ttlSeconds,
     }),
   );
 }
@@ -116,6 +116,26 @@ export function getObjectBytes(key: string): Promise<Uint8Array | null> {
   return guarded("read", async () => {
     try {
       const res = await s3().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
+      return res.Body ? await res.Body.transformToByteArray() : null;
+    } catch (err) {
+      const e = err as { name?: string };
+      if (e.name === "NotFound" || e.name === "NoSuchKey") return null;
+      throw err;
+    }
+  });
+}
+
+/**
+ * The first bytes of an object (`from` to `to`, both included), or null if it doesn't exist. For
+ * checking a file's signature without reading the whole file.
+ */
+export function getObjectRange(key: string, from: number, to: number): Promise<Uint8Array | null> {
+  assertKey(key);
+  return guarded("read range", async () => {
+    try {
+      const res = await s3().send(
+        new GetObjectCommand({ Bucket: bucket(), Key: key, Range: `bytes=${from}-${to}` }),
+      );
       return res.Body ? await res.Body.transformToByteArray() : null;
     } catch (err) {
       const e = err as { name?: string };

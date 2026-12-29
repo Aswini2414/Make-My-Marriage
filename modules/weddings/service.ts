@@ -11,6 +11,7 @@ import { Guest } from "@/modules/guests/model";
 import { InvitationSend } from "@/modules/invitations/model";
 import { MemberInvite, Membership } from "@/modules/members/model";
 import { Expense, Gift } from "@/modules/money/model";
+import { Photo } from "@/modules/photos/model";
 import { QrCode } from "@/modules/qr/model";
 import { Rsvp } from "@/modules/rsvp/model";
 import { Task } from "@/modules/tasks/model";
@@ -213,6 +214,7 @@ export async function deleteWedding(weddingId: string, confirmSlug: string): Pro
         fields: { confirmSlug: "That doesn't match your website address." },
       });
     }
+    await Photo.deleteMany({ weddingId: wid }, { session });
     await QrCode.deleteMany({ weddingId: wid }, { session });
     await Event.deleteMany({ weddingId: wid }, { session });
     await Guest.deleteMany({ weddingId: wid }, { session });

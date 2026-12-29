@@ -29,7 +29,7 @@ export type FileView = {
   originalName: string | null;
 };
 
-type FileDoc = FileAttrs & { _id: Types.ObjectId };
+export type FileDoc = FileAttrs & { _id: Types.ObjectId };
 
 const view = (f: FileDoc): FileView => ({
   id: String(f._id),
@@ -51,7 +51,7 @@ async function findFile(weddingId: string, id: string): Promise<FileDoc> {
 }
 
 /** Wedding storage already promised: ready bytes, plus pending files that may still arrive. */
-async function usedAndPending(wid: Types.ObjectId): Promise<number> {
+export async function usedAndPending(wid: Types.ObjectId): Promise<number> {
   const [wedding, pending] = await Promise.all([
     Wedding.findById(wid).select("storageUsedBytes").lean(),
     FileRecord.aggregate<{ total: number }>([
@@ -276,6 +276,37 @@ export async function deleteReleasedFile(
 }
 
 export const deleteReceiptFile = deleteReleasedFile;
+
+/**
+ * A guest's photo file (the image or its thumbnail) that arrived right: marks it ready and
+ * attached and adds its size to the wedding's counter, inside the caller's transaction. Returns
+ * false when the file is no longer pending or is already marked for deletion, so a double confirm
+ * or a delete that got there first never counts a file twice.
+ */
+export async function markPhotoFileReady(
+  file: FileDoc,
+  sizeBytes: number,
+  session: ClientSession,
+): Promise<boolean> {
+  const now = new Date();
+  const done = await FileRecord.findOneAndUpdate(
+    {
+      _id: file._id,
+      weddingId: file.weddingId,
+      status: "pending",
+      deleteFailedAt: { $exists: false },
+    },
+    { status: "ready", confirmedAt: now, attachedAt: now, sizeBytes },
+    { session },
+  ).lean();
+  if (!done) return false;
+  await Wedding.updateOne(
+    { _id: file.weddingId },
+    { $inc: { storageUsedBytes: sizeBytes } },
+    { session },
+  );
+  return true;
+}
 
 /**
  * Takes the record out and lowers the wedding's counter by the size of the record that was

@@ -3,6 +3,8 @@ import { type Types } from "mongoose";
 import { connectDb, inTransaction } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import { toObjectId } from "@/lib/ids";
+import { sweepMarkedFiles } from "@/modules/files/cleanup";
+import { ensureEventCode } from "@/modules/qr/service";
 import { parseYoutubeLink } from "@/modules/website/youtube";
 import { rsvpCountsByEvent } from "@/modules/rsvp/counts";
 import { Wedding } from "@/modules/weddings/model";
@@ -99,6 +101,8 @@ export async function createEvent(weddingId: string, input: CreateEventInput): P
   const wid = toObjectId(weddingId);
   await assertKnownType(wid, input.type);
   const event = await Event.create({ ...input, weddingId: wid });
+  // The event's photo-upload QR code (the first read makes it if this fails).
+  await ensureEventCode(wid, event._id, event.name);
   return toEventView(event.toObject(), 0);
 }
 
@@ -199,6 +203,9 @@ export async function deleteEvent(weddingId: string, id: string): Promise<void> 
       await eventDependents[key].cleanup({ weddingId: wid, eventId }, session);
     }
   });
+  // The event's photos are gone and their files are marked: remove them from storage now rather
+  // than wait for the scheduled cleanup (which would finish any that storage refused).
+  await sweepMarkedFiles(wid);
 }
 
 export type EventTypes = { default: string[]; custom: string[] };

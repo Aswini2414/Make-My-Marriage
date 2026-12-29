@@ -1,4 +1,5 @@
 import "server-only";
+import type { Types } from "mongoose";
 import { connectDb } from "@/lib/db";
 import { deleteObject } from "@/lib/storage";
 import { FileRecord } from "./model";
@@ -47,4 +48,37 @@ export async function cleanupStaleFiles(now = new Date()) {
     }
   }
   return { removed, failed };
+}
+
+/**
+ * Removes, right now, the files of one wedding that an owner has already let go of (a deleted
+ * photo's image and thumbnail are marked `deleteFailedAt` in the transaction that deletes the
+ * photo). With `onlyIds`, only those files (a request cleans up after itself, nothing more). The same steps as `cleanupStaleFiles`, so a failure is simply left for the next cleanup.
+ * Never throws: the delete that called it has already succeeded. At most `limit` files.
+ */
+export async function sweepMarkedFiles(
+  weddingId: Types.ObjectId,
+  limit = 1000,
+  onlyIds?: Types.ObjectId[],
+) {
+  try {
+    await connectDb();
+    const marked = await FileRecord.find({
+      weddingId,
+      deleteFailedAt: { $exists: true },
+      ...(onlyIds ? { _id: { $in: onlyIds } } : {}),
+    })
+      .limit(limit)
+      .lean();
+    for (const file of marked) {
+      try {
+        await deleteObject(file.objectKey);
+        await removeRecord(file);
+      } catch {
+        // Left marked; the cleanup retries it.
+      }
+    }
+  } catch {
+    console.error(`[files] sweep of wedding ${weddingId} left for the cleanup`);
+  }
 }

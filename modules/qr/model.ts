@@ -12,12 +12,14 @@ const qrCodeSchema = new Schema(
     tokenHash: { type: String, required: true, select: false },
     // AES-256-GCM copy of the token, so the QR image can be drawn again for download.
     tokenEnc: { type: String, required: true, select: false },
+    // The API calls it `uploadsOpen`.
     uploadsEnabled: { type: Boolean, required: true, default: true },
   },
   { timestamps: true, collection: "qrCodes" },
 );
 qrCodeSchema.index({ tokenHash: 1 }, { unique: true });
-qrCodeSchema.index({ weddingId: 1 });
+// One whole-wedding code (a missing eventId counts as empty) and one per event.
+qrCodeSchema.index({ weddingId: 1, eventId: 1 }, { unique: true });
 
 export type QrCodeAttrs = InferSchemaType<typeof qrCodeSchema>;
 

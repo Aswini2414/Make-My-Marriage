@@ -22,7 +22,7 @@ This document defines every MongoDB collection for version 1 of Make My Marriage
 | Text | Trimmed on save. Emails are stored lowercase |
 | Enums | Stored as lowercase strings, such as `admin` or `manager`. The allowed values are listed with each field |
 | Tokens | Never stored in plain form. Every token is looked up by its SHA-256 hash, a 64-character hex string. Guest invitation and QR tokens, which must be re-sent or re-printed, are also stored encrypted with AES-256-GCM using a server key. Member invite and password reset tokens are hash only |
-| Files | The bytes are never stored in MongoDB, only in S3-compatible private storage (Backblaze B2). A `files` document holds the object key and the details. Receipts and other uploads through `/api/files` are tracked there; photos keep their own keys until Phase 8 |
+| Files | The bytes are never stored in MongoDB, only in S3-compatible private storage (Backblaze B2). A `files` document holds the object key and the details. Receipts, cover photos and guest photos (the image and its thumbnail) are tracked there |
 | Deletes | Records are deleted outright, except `memberships`, which change to status `removed` so the history of who was in a workspace is kept |
 
 ### Field table legend
@@ -48,7 +48,8 @@ The dashed line shows that `sharedVendors` isn't owned by one wedding. A wedding
 | --- | --- | --- | --- |
 | `memberships` | `userId` | `users` | Each user has at most one active or invited membership |
 | `memberships` | `invitedBy` | `users` | Optional. Empty for the workspace creator |
-| `files` | `uploadedBy` | `users` | The member who asked for the upload link |
+| `files` | `uploadedBy` | `users` | The member who asked for the upload link. Empty for a photo uploaded by a guest |
+| `photos` | `fileId`, `thumbFileId` | `files` | The image and its thumbnail |
 | `weddings` | `createdBy` | `users` | The creator, who can't be removed |
 | `memberInvites` | `invitedBy` | `users` | The Admin who sent the invite |
 | `passwordResets` | `userId` | `users` |  |
@@ -158,7 +159,7 @@ One document per workspace. It holds the wedding details and the website setting
 | `galleryEnabled` | Boolean | Yes | Default `false`. When true, the gallery shows on the website |
 | `rsvpCutoffDate` | String | No | `YYYY-MM-DD`. After it, RSVP answers become read-only |
 | `customEventTypes` | \[String\] | Yes | Default empty. Event types added with **+ Add new type**, up to 30, each 1 to 40 characters |
-| `storageUsedBytes` | Int | Yes | Default `0`. Sum of `photos.sizeBytes` and the sizes of `ready` files. The cap check (2 GiB, or `STORAGE_WEDDING_CAP_BYTES`) adds the sizes of `pending` files and the new file to this |
+| `storageUsedBytes` | Int | Yes | Default `0`. Sum of the sizes of `ready` files (receipts, cover photos, and the image and thumbnail of every photo). The cap check (5 GiB, or `STORAGE_WEDDING_CAP_BYTES`) adds the sizes of `pending` files and the new file to this |
 | `createdBy` | ObjectId | Yes | Refers to `users`. Can't be changed |
 
 Website slugs that clash with app routes are reserved and refused, such as `api`, `login`, `dashboard` and `admin`.
@@ -366,37 +367,41 @@ One task in the wedding's task list.
 
 ### qrCodes
 
-One QR code that opens the photo upload page.
+One QR code that opens the photo upload page. Every wedding has one whole-wedding code and every event one code of its own.
 
 | Field | Type | Req | Rules |
 | --- | --- | --- | --- |
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
 | `eventId` | ObjectId | No | Refers to `events`. Empty for the whole-wedding code |
-| `label` | String | Yes | 1 to 80 characters, such as "Reception" or "Whole wedding" |
-| `tokenHash` | String | Yes | SHA-256 hex, unique |
-| `uploadsEnabled` | Boolean | Yes | Default `true` |
+| `label` | String | Yes | 1 to 80 characters, such as "Reception" or "Whole wedding". Set when the code is made; the API shows the event's current name |
+| `tokenHash` | String | Yes | SHA-256 hex, unique. `select: false` |
+| `tokenEnc` | String | Yes | The token, encrypted with `TOKEN_ENCRYPTION_KEY`. `select: false` |
+| `uploadsEnabled` | Boolean | Yes | Default `true`. The API calls it `uploadsOpen` |
 
-One whole-wedding code is created with the wedding. Members can add one per event. Regenerating a code replaces `tokenHash`, so printed copies of the old one stop working.
+**Unique index** on `{ weddingId, eventId }`: a missing `eventId` is indexed as empty, so a wedding can have only one whole-wedding code and only one per event, even when two requests create them together. The token is 32 random bytes (43 URL-safe characters), never derived from an id.
 
-**The plain token** is also stored as `tokenEnc` (String, required), encrypted with `TOKEN_ENCRYPTION_KEY`. The QR image is drawn on request from the decrypted token, so members can download the PNG again at any time.
+One whole-wedding code is created with the wedding, and one with each event. Weddings and events from before Phase 8 get theirs the first time `GET /api/qr-codes` runs (an upsert, so it can't make a second). Regenerating a code replaces `tokenHash` and `tokenEnc`, so printed copies of the old one stop working (a later step).
+
+**The plain token** is also stored as `tokenEnc` (String, required), encrypted with `TOKEN_ENCRYPTION_KEY`. The QR image and the `uploadUrl` are drawn on request from the decrypted token, so members can copy or download it again at any time.
 
 ### photos
 
-One uploaded photo.
+One uploaded photo. The images are two `files` records (the picture and a small thumbnail); this document ties them to the wedding, the event and the code.
 
 | Field | Type | Req | Rules |
 | --- | --- | --- | --- |
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
+| `eventId` | ObjectId | No | Refers to `events`. The event the guest chose, or the event of the code. Empty for whole-wedding uploads that chose none |
 | `qrCodeId` | ObjectId | Yes | Refers to `qrCodes`. The code it was uploaded through, kept even if that code is later deleted |
-| `eventId` | ObjectId | No | Copied from the QR code. Empty for whole-wedding uploads |
-| `key` | String | Yes | Object key, `<prefix>/weddings/<weddingId>/photos/<photoId>.jpg` |
-| `thumbKey` | String | Yes | Object key, `<prefix>/weddings/<weddingId>/photos/<photoId>_thumb.jpg` |
-| `uploaderName` | String | No | Up to 60 characters, typed by the guest |
-| `sizeBytes` | Int | Yes | Full image plus thumbnail, up to 2.5 MB |
-| `width`, `height` | Int | No | Pixels, so the gallery can lay out before images load |
-| `hidden` | Boolean | Yes | Default `false`. Hidden photos never reach the public gallery |
+| `publicKey` | String | Yes | 24 random URL-safe characters, unique. Used in the public gallery's image addresses; never derived from an id |
+| `fileId` | ObjectId | Yes | Refers to `files` (purpose `photo`). Unique |
+| `thumbFileId` | ObjectId | Yes | Refers to `files` (purpose `photo-thumb`). Unique |
+| `width`, `height` | Int | Yes | Pixels of the stored image, 1 to 10,000, so the gallery can lay out before images load |
+| `uploaderName` | String | No | Up to 60 characters of plain text typed by the guest: trimmed, control and direction-override characters removed, no HTML, no web address |
+| `hidden` | Boolean | Yes | Default `false`. Hidden photos never reach any public route |
+| `createdAt` | Date | Yes | Set by the server |
 
-The `photoId` is created by the server before upload, when it issues the signed URLs, so the object key and the document share one ID.
+No IP address or browser details are stored. Sizes are on the two `files` records, so the wedding's storage counter has one source. The two files' object keys are `<prefix>/weddings/<weddingId>/photos/<fileId>.jpg`.
 
 ### files
 
@@ -405,12 +410,12 @@ One uploaded file (a receipt now, photos later) and where it is in the upload. T
 | Field | Type | Req | Rules |
 | --- | --- | --- | --- |
 | `weddingId` | ObjectId | Yes | Refers to `weddings` |
-| `purpose` | String | Yes | `receipt` or `cover` (the website's cover photo). `photo` is reserved for Phase 8 |
+| `purpose` | String | Yes | `receipt`, `cover` (the website's cover photo), `photo` (a guest's image) or `photo-thumb` (its thumbnail) |
 | `objectKey` | String | Yes | Unique. `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>`. The extension comes from `contentType`, never from the file name |
 | `contentType` | String | Yes | `image/jpeg`, `image/png` or `image/webp` for a receipt |
 | `sizeBytes` | Int | Yes | The declared size at first, replaced by the size storage reports when the upload is confirmed. 1 byte to 5 MB |
 | `status` | String | Yes | `pending` (link issued, not yet confirmed) or `ready` |
-| `uploadedBy` | ObjectId | Yes | Refers to `users` |
+| `uploadedBy` | ObjectId | Receipt and cover only | Refers to `users`. Missing for a photo uploaded by a guest |
 | `originalName` | String | No | For display only: cleaned of control characters and path parts, up to 120 characters. Never used in a key |
 | `confirmedAt` | Date | No | Set when the status becomes `ready` |
 | `attachedAt` | Date | No | Set when an expense takes the file, in the same transaction. An attached file belongs to one expense and can only be deleted through it |
@@ -436,7 +441,11 @@ One document per counted action: a login attempt, an RSVP save, an upload reques
 | `signup:ip:<ip>` | Signups | 5 | 1 hour |
 | `forgot:<email>` | Password reset requests | 3 | 1 hour |
 | `rsvp:<guestId>` | RSVP saves | 20 | 1 hour |
-| `upload:<qrCodeId>:<ip>` | Upload URL requests | 10 | 10 minutes |
+| `upload-info:ip:<ip>` | Reads of the guest upload page's details | 60 | 1 minute |
+| `upload-sign:ip:<ip>`, `upload-sign:code:<qrCodeId>`, `upload-sign:wedding:<weddingId>` | Requests for signed upload links by a guest | 15, 40, 300 | 10 minutes, 1 hour, 1 hour |
+| `upload-confirm:ip:<ip>`, `upload-confirm:code:<qrCodeId>` | Photo confirmations by a guest | 30, 120 | 10 minutes, 1 hour |
+| `upload-miss:ip:<ip>` | Upload-link lookups with an unknown or malformed token (only misses count) | 20 | 15 minutes |
+| `photo-image:ip:<ip>` | Gallery image redirects (`/api/public/photos/:publicKey/thumb` and `/full`) | 600 | 1 minute |
 | `upload-url:<userId>` | Upload links requested by a member through `/api/files/upload-url` | 30 | 1 hour |
 | `slug-check:<userId>` | Website address checks (`GET /api/wedding/slug-available`) | 60 | 10 minutes |
 | `site:ip:<ip>` | Reads of a public wedding website and its cover photo (found or not) | 120 | 1 minute |
@@ -492,8 +501,11 @@ Every index below is declared in its Mongoose schema and created when the app st
 | `tasks` | `{ weddingId: 1, status: 1, dueDate: 1 }` |  | Task summary, overdue tasks, task list |
 | `tasks` | `{ weddingId: 1, assigneeId: 1, status: 1 }` |  | My tasks |
 | `qrCodes` | `{ tokenHash: 1 }` | unique | Opening the upload page |
-| `qrCodes` | `{ weddingId: 1 }` |  | QR code list |
-| `photos` | `{ weddingId: 1, hidden: 1, eventId: 1, createdAt: -1 }` |  | Gallery by event, newest first |
+| `qrCodes` | `{ weddingId: 1, eventId: 1 }` | unique | One whole-wedding code and one per event |
+| `photos` | `{ weddingId: 1, createdAt: -1 }` |  | Admin list and the gallery, newest first |
+| `photos` | `{ weddingId: 1, eventId: 1, createdAt: -1 }` |  | One event's photos, newest first |
+| `photos` | `{ publicKey: 1 }` | unique | The public image addresses |
+| `photos` | `{ fileId: 1 }`, `{ thumbFileId: 1 }` | unique | One photo per file; makes a repeated confirm safe |
 | `files` | `{ weddingId: 1, _id: 1 }` |  | Every file query, always scoped to a wedding |
 | `files` | `{ objectKey: 1 }` | unique | One record per object |
 | `files` | `{ status: 1, createdAt: 1 }` |  | Finding abandoned pending uploads |
@@ -573,7 +585,7 @@ tasks.aggregate([
 
 ### Public gallery
 
-`photos.find({ weddingId, hidden: false, eventId })` sorted by `createdAt` newest first, 40 at a time. The next page uses the last photo's `createdAt` and `_id` as a cursor, which stays fast however many photos there are. Each photo gets a signed thumbnail URL before the response goes out.
+`photos.find({ weddingId, hidden: false, eventId })` sorted by `createdAt` and `_id`, newest first, 24 at a time (48 at most). The next page uses the last photo's `createdAt` and `_id` as a cursor, which stays fast however many photos there are. The answer holds addresses of the form `/api/public/photos/<publicKey>/thumb`; each one redirects to a signed view link only when it is opened.
 
 ### Totals per vendor
 
@@ -594,8 +606,8 @@ MongoDB doesn't enforce references between collections, so the app keeps them co
 
 | When this is deleted | The app also |
 | --- | --- |
-| A wedding | Deletes every stored object under `<prefix>/weddings/<weddingId>/` first (only when the wedding has files), then every document with its `weddingId` in all 13 wedding collections, and sets its members' memberships to `removed`. Its contribution to `sharedVendors` is removed first: an entry it published is deleted unless another wedding still shares the same business (then it stays, and belongs to that wedding), and its reports are withdrawn |
-| An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos keep their place, with `eventId` cleared. Its YouTube link is a field of the event, so it goes with it and the website stops showing the event |
+| A wedding | Deletes every stored object under `<prefix>/weddings/<weddingId>/` first (only when the wedding has files), then every document with its `weddingId` in every wedding collection (photos included), and sets its members' memberships to `removed`. Its contribution to `sharedVendors` is removed first: an entry it published is deleted unless another wedding still shares the same business (then it stays, and belongs to that wedding), and its reports are withdrawn |
+| An event | Removes it from every `guests.eventIds` and `vendors.eventIds`, deletes its `rsvps`, clears `eventId` on its expenses, gifts and tasks, and deletes its QR code. Its photos are deleted with it, and their two files are marked for deletion in the same transaction (the storage cleanup removes the objects and lowers the counter). Its YouTube link is a field of the event, so it goes with it and the website stops showing the event |
 | A guest | Deletes their `rsvps`, and clears `guestId` on their gifts. The gift's `giverName` stays |
 | A vendor | Clears `vendorId` on its expenses and keeps the vendor's name on them in `vendorName`. The expenses themselves stay, since the money was spent. If the vendor was shared, its contribution to `sharedVendors` is removed as above |
 | A photo | Deletes the full image and thumbnail from storage, and lowers `weddings.storageUsedBytes` |
@@ -618,11 +630,11 @@ Everything else is a single write and needs no transaction.
 
 ### Cleaning up abandoned uploads
 
-A browser can ask for an upload link and never finish. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It also removes `ready` receipts that no expense has taken 24 hours after they were confirmed (a panel closed without saving), and `ready` cover photos that the website settings have not taken in that time. A receipt that an expense lets go of is marked `deleteFailedAt` in the same transaction as the expense change, so a delete that never ran is retried like any other. The browser does not delete a file whose upload is unfinished (storage might still write it after the record had gone); the 1-hour pending cleanup does. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then.
+A browser (or a guest's phone) can ask for an upload link and never finish. A guest's photo is two `pending` files, removed the same way after an hour. `cleanupStaleFiles` (run with `npm run storage:cleanup`) deletes every `pending` file older than 1 hour, object first and then the record, and retries any file marked `deleteFailedAt`. It also removes `ready` receipts that no expense has taken 24 hours after they were confirmed (a panel closed without saving), and `ready` cover photos that the website settings have not taken in that time. A receipt that an expense lets go of is marked `deleteFailedAt` in the same transaction as the expense change, so a delete that never ran is retried like any other. The browser does not delete a file whose upload is unfinished (storage might still write it after the record had gone); the 1-hour pending cleanup does. It claims each file before deleting it, so a file confirmed a moment earlier is left alone, and the wedding's counter is lowered only by the record actually removed. Pending files count against the cap until then. A deleted photo's two files are marked `deleteFailedAt` in the transaction that deletes the photo, so a removal that never ran is retried like any other; the service also removes them right after the transaction (`sweepMarkedFiles`), so nothing waits for the scheduled cleanup.
 
 ### Keeping counters correct
 
-`weddings.storageUsedBytes` is updated with `$inc` in the same step as each photo or receipt is added or removed. A script, `npm run db:recount-storage`, recalculates it from `photos` and `ready` `files` in case it ever drifts.
+`weddings.storageUsedBytes` is updated with `$inc` in the same step as each photo or receipt is added or removed. A script, `npm run db:recount-storage`, recalculates it from the `ready` `files` in case it ever drifts.
 
 ### Common mistakes to avoid
 

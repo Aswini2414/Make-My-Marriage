@@ -10,6 +10,8 @@ import {
   unlinkEventFromExpenses,
   unlinkEventFromGifts,
 } from "@/modules/money/dependents";
+import { deleteEventPhotos } from "@/modules/photos/dependents";
+import { Photo } from "@/modules/photos/model";
 import { QrCode } from "@/modules/qr/model";
 import { type RsvpCounts, rsvpCountsByEvent } from "@/modules/rsvp/counts";
 import { Rsvp } from "@/modules/rsvp/model";
@@ -32,11 +34,6 @@ export type EventDependent = {
   count(ids: Ids): Promise<number>;
   /** Unlinks or deletes them. Runs in the delete's transaction, so it must use `session`. */
   cleanup(ids: Ids, session: ClientSession): Promise<void>;
-};
-
-const notBuiltYet: EventDependent = {
-  count: async () => 0,
-  cleanup: async () => {},
 };
 
 export const eventDependents: Record<ImpactKey, EventDependent> = {
@@ -76,8 +73,13 @@ export const eventDependents: Record<ImpactKey, EventDependent> = {
       await QrCode.deleteMany({ weddingId, eventId }, { session });
     },
   },
-  // Phase 8: photos keep their place with eventId cleared.
-  photos: notBuiltYet,
+  // The event's photos go with it; their image and thumbnail files are marked for deletion in the
+  // same transaction, and the storage cleanup removes the objects (see modules/photos/dependents.ts).
+  photos: {
+    count: ({ weddingId, eventId }) => Photo.countDocuments({ weddingId, eventId }),
+    cleanup: ({ weddingId, eventId }, session) =>
+      deleteEventPhotos(weddingId, { eventId }, session),
+  },
 };
 
 /** Guests invited to each event, for `guestCount` on the event object. */

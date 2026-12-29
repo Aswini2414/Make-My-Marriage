@@ -63,7 +63,7 @@ export const notFoundError = () =>
   new ApiError("WEDDING_NOT_FOUND", "This wedding website isn't available.");
 
 /** The published wedding for an address, or the not-found answer. Malformed addresses too. */
-async function publishedWedding(rawSlug: string) {
+export async function publishedWedding(rawSlug: string) {
   const parsed = slugRule.safeParse(rawSlug);
   // Only the exact address counts: a different case or spacing is another cache key.
   if (!parsed.success || parsed.data !== rawSlug) throw notFoundError();

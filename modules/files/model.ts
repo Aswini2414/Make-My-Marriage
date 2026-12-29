@@ -20,7 +20,14 @@ const fileSchema = new Schema(
       validate: { validator: Number.isInteger, message: "Whole bytes" },
     },
     status: { type: String, enum: FILE_STATUSES, required: true, default: "pending" },
-    uploadedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    // Missing for a photo a guest uploaded through a QR code: guests have no account.
+    uploadedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
+      required: function (this: { purpose?: string }) {
+        return this.purpose !== "photo" && this.purpose !== "photo-thumb";
+      },
+    },
     originalName: { type: String, maxlength: MAX_FILE_NAME },
     confirmedAt: { type: Date },
     // Set when an expense takes a receipt, or the website takes a cover photo. See "attachFile"

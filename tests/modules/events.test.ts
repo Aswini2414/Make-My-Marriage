@@ -533,12 +533,13 @@ describe("access", () => {
 });
 
 describe("get, delete impact and delete", () => {
-  const addQr = (weddingId: Types.ObjectId, eventId: string) => {
+  // Every event is made with its own photo-upload QR code (Phase 8A), and a wedding has one
+  // whole-wedding code, made on first read.
+  const addWholeWeddingQr = (weddingId: Types.ObjectId) => {
     const token = generateToken();
     return QrCode.create({
       weddingId,
-      eventId,
-      label: "Sangeet",
+      label: "Whole wedding",
       tokenHash: hashToken(token),
       tokenEnc: encryptToken(token),
     });
@@ -560,8 +561,8 @@ describe("get, delete impact and delete", () => {
     });
   });
 
-  it("counts what a delete would touch, with zeros for modules not built yet", async () => {
-    const { userId, weddingId } = await admin();
+  it("counts what a delete would touch: its own QR code, and zeros for the rest", async () => {
+    const { userId } = await admin();
     const { id } = await createOk(userId, sangeet);
     const res = await call(
       impactRoute,
@@ -575,32 +576,18 @@ describe("get, delete impact and delete", () => {
       gifts: 0,
       tasks: 0,
       vendors: 0,
-      qrCodes: 0,
+      qrCodes: 1,
       photos: 0,
     });
-    await addQr(weddingId, id);
-    const again = await call(
-      impactRoute,
-      await request(`/api/events/${id}/delete-impact`, { userId }),
-      id,
-    );
-    expect((await again.json()).qrCodes).toBe(1);
   });
 
   it("deletes the event and its QR code, and nothing else", async () => {
     const { userId, weddingId } = await admin();
     const { id } = await createOk(userId, sangeet);
     const other = await createOk(userId, { ...sangeet, name: "Haldi", type: "Haldi" });
-    await addQr(weddingId, id);
-    await addQr(weddingId, other.id);
-    // The whole-wedding code has no event and must stay.
-    const token = generateToken();
-    await QrCode.create({
-      weddingId,
-      label: "Whole wedding",
-      tokenHash: hashToken(token),
-      tokenEnc: encryptToken(token),
-    });
+    // Each event was made with its own code. The whole-wedding code has no event and must stay.
+    expect(await QrCode.countDocuments({ weddingId, eventId: { $in: [id, other.id] } })).toBe(2);
+    await addWholeWeddingQr(weddingId);
 
     const res = await call(
       deleteRoute,

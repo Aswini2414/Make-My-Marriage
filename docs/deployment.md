@@ -27,7 +27,7 @@ Set each one in Vercel under Project Settings > Environment Variables, for the *
 | `EMAIL_DEV_REDIRECT` | Do not set | Development and tests only. Ignored in production (a warning is logged), so a leftover value cannot redirect guests' email |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | **Deprecated** fallback | Used only when `SMTP_HOST` is not set. When both are set, the SMTP settings win. Remove once Resend works |
 | `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Photo and receipt uploads (S3-compatible private storage, Backblaze B2) | Only when the files area is used, so the app starts without them. Already set in Vercel. Server-side only: never `NEXT_PUBLIC_`, never logged |
-| `STORAGE_WEDDING_CAP_BYTES` | Optional | Per-wedding storage cap in bytes. Default 2 GiB (`2147483648`) |
+| `STORAGE_WEDDING_CAP_BYTES` | Optional | Per-wedding storage cap in bytes. Default 5 GiB (`5368709120`) |
 | `STORAGE_KEY_PREFIX` | Optional | First part of every object key. Default `prod` in production and `local` elsewhere, so the two never mix in the shared bucket. Leave unset in Vercel |
 
 `NODE_ENV` is set to `production` by Vercel. `NEXT_DIST_DIR` is for local testing only: never set it in Vercel.

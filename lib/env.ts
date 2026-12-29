@@ -119,9 +119,9 @@ export function storageKeyPrefix(): string {
   }).STORAGE_KEY_PREFIX;
 }
 
-const DEFAULT_WEDDING_CAP_BYTES = 2 * 1024 ** 3;
+const DEFAULT_WEDDING_CAP_BYTES = 5 * 1024 ** 3;
 
-/** The most file bytes one wedding may hold: STORAGE_WEDDING_CAP_BYTES, else 2 GiB. */
+/** The most file bytes one wedding may hold: STORAGE_WEDDING_CAP_BYTES, else 5 GiB. */
 export function storageCapBytes(): number {
   return parse(
     z.object({

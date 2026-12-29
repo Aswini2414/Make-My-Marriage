@@ -153,8 +153,8 @@ MongoDB stores everything except files. Every collection except `users`, `passwo
 | `vendors` | weddingId, name, category, city, contactPerson, phone, email, mapsLink, websiteLink, status, quotePaise, quoteNote, notes, eventIds, sharedWithCommunity, sharedVendorId | Private to the wedding |
 | `sharedVendors` | name, category, city, phone, mapsLink, websiteLink, useCount, hidden, matchKey, addedByWeddingId, reportedByWeddingIds | The community directory. Business details only, no `weddingId` filter on reads. The last three fields are internal and never returned |
 | `tasks` | weddingId, title, assigneeId, dueDate, eventId, status (todo or done), note, completedAt |  |
-| `qrCodes` | weddingId, eventId, tokenHash, uploadsEnabled | `eventId` is empty for the whole-wedding QR code |
-| `photos` | weddingId, eventId, key, thumbKey, uploaderName, hidden, sizeBytes | `sizeBytes` tracks storage use per wedding |
+| `qrCodes` | weddingId, eventId, label, tokenHash, tokenEnc, uploadsEnabled | `eventId` is empty for the whole-wedding QR code. One whole-wedding code and one per event (unique on weddingId and eventId) |
+| `photos` | weddingId, eventId, qrCodeId, publicKey, fileId, thumbFileId, width, height, uploaderName, hidden | The images are two `files` records (`photo` and `photo-thumb`), so storage use per wedding has one source |
 | `passwordResets` | userId, tokenHash, expiresAt, usedAt | Expires after 1 hour |
 
 ### Indexes
@@ -169,7 +169,7 @@ MongoDB stores everything except files. Every collection except `users`, `passwo
 | `rsvps` | `guestId, eventId`, unique; `weddingId, eventId` | One answer per guest per event; headcounts |
 | `expenses` | `weddingId, date` | Expense log in date order, total spent |
 | `tasks` | `weddingId, status, dueDate`; `assigneeId` | Task summary, overdue list, My tasks |
-| `photos` | `weddingId, eventId, createdAt` | Gallery by event |
+| `photos` | `weddingId, createdAt`; `weddingId, eventId, createdAt`; `publicKey` (unique); `fileId`, `thumbFileId` (unique) | Admin list, gallery by event, public image addresses |
 | `sharedVendors` | `category, city` | Directory browsing |
 | `memberInvites`, `passwordResets` | `tokenHash`, unique; `expiresAt` with a TTL | Link lookup; MongoDB deletes expired documents automatically |
 
@@ -229,11 +229,12 @@ Each of these modules has the usual list, create, read, update and delete routes
 | POST | `/api/invitations/sends` | Member | Start a send for chosen guests and events, invites or reminders |
 | POST | `/api/invitations/sends/:id/next` | Member | Send the next batch of a send in progress |
 | GET | `/api/invitations/sends/:id` | Member | Progress, such as 250 of 400 sent |
-| GET, POST | `/api/qr-codes` | Member | List or create QR codes |
-| PATCH | `/api/qr-codes/:id` | Member | Turn uploads on or off |
-| GET | `/api/photos` | Member | All photos, including hidden ones |
-| PATCH, DELETE | `/api/photos/:id` | Member | Hide or delete a photo |
-| GET | `/api/photos/download-links` | Member | Signed links for all photos. The browser downloads them and builds the zip, so no request runs too long |
+| GET | `/api/qr-codes` | Member | The whole-wedding code and one per event, with photo counts and storage used (made on first read if missing). Create, regenerate, image and delete come later |
+| PATCH | `/api/qr-codes/:id` | Member | Turn uploads on or off (`uploadsOpen`) |
+| GET | `/api/photos` | Member | Photos, including hidden ones, newest first, with signed thumbnail and full links (10 minutes) |
+| PATCH, DELETE | `/api/photos/:id` | Member | Hide, show or delete a photo |
+| POST | `/api/photos/bulk` | Member | Hide, show or delete up to 200 photos, all or nothing |
+| GET | `/api/photos/export-list` | Member | Signed links for every photo in pages of 100. The browser downloads them and builds the zip, so no request runs too long |
 | POST | `/api/files/upload-url` | Admin, Manager | Signed upload URL for a receipt, and a pending `files` record |
 | POST | `/api/files/:id/confirm` | Admin, Manager | Checks the upload in storage and marks the file ready |
 | GET | `/api/files/:id/download-url` | Admin, Manager | Signed view link for a ready file |
@@ -245,11 +246,13 @@ Each of these modules has the usual list, create, read, update and delete routes
 | --- | --- | --- | --- |
 | GET | `/api/public/invite/:token` | Token | The guest's invitation and events |
 | POST | `/api/public/invite/:token/rsvp` | Token | Save RSVP answers per event |
-| POST | `/api/public/upload/:token/urls` | Token | Signed upload URLs for up to 50 photos |
-| POST | `/api/public/upload/:token/complete` | Token | Save photo records after the upload |
+| GET | `/api/public/upload/:token` | Token | What the upload page needs: names, the event or the event list, whether uploads are on, limits, whether a gallery link exists |
+| POST | `/api/public/upload/:token/sign` | Token | Signed upload URLs (image and thumbnail) for up to 50 photos |
+| POST | `/api/public/upload/:token/confirm` | Token | Check the uploaded objects and save the photos. Safe to repeat |
 | GET | `/api/public/w/:slug` | Public | Website content: names, date, theme, cover framing, events with venue, dress code, map and live-stream embed |
 | GET | `/api/public/w/:slug/cover` | Public | The cover photo, streamed from private storage |
-| GET | `/api/public/w/:slug/photos` | Public | Gallery photos with signed view links, if the gallery is on |
+| GET | `/api/public/w/:slug/photos` | Public | Gallery photos (never hidden ones) with image addresses, if the website is published and the gallery is on |
+| GET | `/api/public/photos/:publicKey/thumb`, `/full` | Public | Redirect to a short-lived signed view link |
 
 ## Authentication and access control
 
@@ -338,15 +341,16 @@ Each email is built from one English template. It includes the couple's names, t
 
 1. The guest scans the QR code and opens `/u/<token>`. The server checks the token and that uploads are on, then shows the upload page with an optional name field.
 2. The guest picks up to 50 photos. In the browser, `lib/image-compress.ts` makes two versions of each: a full image at about 2000px wide and under 2 MB, and a thumbnail at about 400px wide.
-3. The browser calls `POST /api/public/upload/:token/urls` with the file count and sizes. The server checks limits and returns two **signed upload URLs** per photo, valid for 10 minutes.
-4. The browser uploads each file straight to storage with a `PUT` to its signed URL, showing progress per photo.
-5. The browser calls `POST /api/public/upload/:token/complete` with the keys that uploaded. The server confirms each object exists in storage, then saves the `photos` records.
+3. The browser calls `POST /api/public/upload/:token/sign` with the number of photos (and, for the whole-wedding code, the chosen event). The server checks the code, that uploads are on, the rate limits and the wedding's storage cap (counted from stored and pending files), records two `pending` `files` for each photo (`photo` and `photo-thumb`, JPEG only) and returns two **signed upload URLs** per photo, valid for 5 minutes, with an opaque `ticket` per photo. The ticket is the guest's receipt for the pair: it is encrypted with the token key, valid for 1 hour and only for this code, so the guest never sees a file id or an object key.
+4. The browser uploads each file straight to storage with a `PUT` to its signed URL, showing progress per photo. Signed URLs can't limit a file's size, so sizes are enforced at the next step.
+5. The browser calls `POST /api/public/upload/:token/confirm` with the tickets, the sizes in pixels and the optional name. For each photo the server checks both objects with a `HEAD` (they exist, the image is at most 5 MB, the thumbnail at most 150 KB, both `image/jpeg`), reads their first bytes to see a JPEG signature, and then, in one transaction, marks both files `ready` and attached, adds their sizes to the wedding's counter and saves the `photos` record with a random `publicKey`. A bad pair is marked for deletion. A repeated confirm finds the saved photo and answers success without counting it twice.
 6. If gallery sharing is on, the photos appear on the wedding website straight away.
 
 ### Viewing photos
 
 - The bucket is private. Nothing in it can be opened without a signed link.
-- The gallery page asks the API for photos. The API returns each photo with a **signed view URL**, valid for 1 hour.
+- Members: the API returns each photo with **signed view URLs**, valid for 10 minutes.
+- The public gallery: the API returns image addresses such as `/api/public/photos/<publicKey>/thumb`. Each one checks, on every request, that the photo is not hidden and that the website is published with the gallery on, then redirects to a signed view link valid for 1 minute (the redirect is not cached, so a hidden photo stops being reachable within a minute). Any failure is the same 404 as an unknown website. Unlike the cover photo this is a redirect, not a stream, because photos are large; the redirect shows the storage host and object key for those few minutes.
 - The gallery loads thumbnails first and opens the full image when one is tapped.
 - Hidden photos are never returned to the public gallery, only to members.
 
@@ -389,7 +393,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 | `APP_URL` | The app's base address, used in email links |
 | `B2_BUCKET_NAME`, `B2_REGION`, `B2_ENDPOINT`, `B2_APPLICATION_KEY_ID`, `B2_APPLICATION_KEY` | Storage access. Server-side only, checked only when the files area is used |
 | `STORAGE_KEY_PREFIX` | Optional first part of every object key. Default `local` outside production, `prod` in production |
-| `STORAGE_WEDDING_CAP_BYTES` | Optional. Per-wedding storage cap in bytes. Default 2 GiB (2147483648) |
+| `STORAGE_WEDDING_CAP_BYTES` | Optional. Per-wedding storage cap in bytes. Default 5 GiB (5368709120) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM_ADDRESS` | The sending account (Resend: `smtp.resend.com`, `465`, `resend`, an API key, `invitations@makemymarriage.cyou`) |
 | `EMAIL_FROM_NAME`, `EMAIL_REPLY_TO` | Optional From name and Reply-To address |
 | `EMAIL_DAILY_CAP` | Daily send stop for every email the app sends, shared by all weddings. Default `90` with SMTP, `450` with Gmail. Keep it below the provider's own limit |
@@ -426,7 +430,7 @@ Kept in `.env.local` for development and in Vercel's project settings for produc
 | --- | --- | --- |
 | Email sending | Resend free: about 100 a day, about 3,000 a month, and a low rate per second. Gmail: about 500 a day | The daily cap stays below the daily limit, sends are spaced to 2 a second, a rate-limit reply pauses the send, and batched sending resumes later. The monthly total is not counted |
 | Vercel request body | About 4.5 MB | Files upload straight to storage, never through the app |
-| Free storage | 10 GB across all weddings | Browser compression, and a per-wedding cap of 2 GiB, tracked through `weddings.storageUsedBytes` |
+| Free storage | 10 GB across all weddings | Browser compression, and a per-wedding cap of 5 GiB (so two full weddings fit the free 10 GB), tracked through `weddings.storageUsedBytes` |
 | Atlas free cluster | 512 MB | Only text data in MongoDB. Files stay in storage |
 
 ### Monitoring and backups

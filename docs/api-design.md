@@ -42,7 +42,7 @@ For Member and Admin routes, the wedding always comes from the session, never fr
 - A single record is returned as an object: `{ "event": { … } }`.
 - A list is returned as `{ "items": [ … ] }`.
 - A paginated list adds a cursor: `{ "items": [ … ], "nextCursor": "…" }`. Pass it back as `?cursor=…` for the next page. `nextCursor` is missing on the last page.
-- Paginated lists take `?limit=`, from 1 to 100, default 50. Guests, expenses, gifts, photos and shared vendors are paginated. Events, vendors, tasks, members and QR codes are small and return everything.
+- Paginated lists take `?limit=`, from 1 to 100, default 50. Guests, expenses, gifts, photos and shared vendors are paginated. Events, vendors, tasks, members and QR codes are small and return everything. Photos paginate with an opaque `cursor`.
 - A successful `DELETE` returns `204` with no body.
 
 ### Status codes
@@ -371,7 +371,7 @@ Takes any event fields. Send `null` to clear an optional field, such as `"youtub
 { "guests": 180, "rsvps": 135, "expenses": 4, "gifts": 2, "tasks": 3, "vendors": 2, "qrCodes": 1, "photos": 240 }
 ```
 
-The UI shows these numbers in the confirmation before deleting.
+The UI shows these numbers in the confirmation before deleting. Deleting the event deletes its QR code and its photos (and their files).
 
 ### DELETE /api/events/:id
 
@@ -845,10 +845,10 @@ All file endpoints need **Admin or Manager** access and are scoped to the member
 | `receipt` | JPEG, PNG, WebP | 5 MB |
 | `cover` | JPEG, PNG, WebP | 5 MB |
 
-- Other purposes (`photo` comes with guest uploads in Phase 8) answer 400 `VALIDATION_FAILED`.
+- Other purposes (`photo` and `photo-thumb` are only for guest uploads through a QR code, never through this route) answer 400 `VALIDATION_FAILED`.
 - `fileName` is for display only. It is cleaned and cut to 120 characters, and never becomes part of the stored key. The key is `<prefix>/weddings/<weddingId>/receipts/<fileId>.<ext>` (`cover/` for a cover photo), with the extension chosen from the content type.
 - The server records the file as `pending`. The browser sends `PUT` to `uploadUrl` with exactly the returned `headers`, within 5 minutes, then calls confirm.
-- 413 `FILE_TOO_LARGE` over the limit. A size of 0 or less is 400 `VALIDATION_FAILED`. 400 `FILE_TYPE_NOT_ALLOWED` for other types. 409 `STORAGE_FULL` if this file would take the wedding over its storage cap (2 GiB unless `STORAGE_WEDDING_CAP_BYTES` says otherwise), counting ready and pending files. 429 `RATE_LIMITED` after 30 requests an hour per user. 503 `STORAGE_UNAVAILABLE` if storage can't be reached.
+- 413 `FILE_TOO_LARGE` over the limit. A size of 0 or less is 400 `VALIDATION_FAILED`. 400 `FILE_TYPE_NOT_ALLOWED` for other types. 409 `STORAGE_FULL` if this file would take the wedding over its storage cap (5 GiB unless `STORAGE_WEDDING_CAP_BYTES` says otherwise), counting ready and pending files. 429 `RATE_LIMITED` after 30 requests an hour per user. 503 `STORAGE_UNAVAILABLE` if storage can't be reached.
 
 #### POST /api/files/:id/confirm
 
@@ -1153,22 +1153,18 @@ Sets `status` to `done`, with `completedAt` and `completedBy`. Allowed for the a
 
 ## QR codes and photos
 
-All endpoints here need **Member** access.
+All endpoints in this section need **Member** access (Admin or Manager) and are scoped to the member's wedding. Another wedding's code or photo answers 404 `NOT_FOUND`, the same as one that doesn't exist. Built in Phase 8A: everything listed as built. Creating, regenerating, deleting and drawing QR codes, moving a photo to another event and `GET /api/storage` come with the pages that need them (8B and 8C).
 
-| Method | Path | Does |
-| --- | --- | --- |
-| GET | `/api/qr-codes` | All QR codes, with upload counts |
-| POST | `/api/qr-codes` | Create a QR code for an event |
-| PATCH | `/api/qr-codes/:id` | Rename it, or turn uploads on or off |
-| POST | `/api/qr-codes/:id/regenerate` | Replace the token. Printed copies stop working |
-| GET | `/api/qr-codes/:id/image` | The QR code as a PNG to print |
-| DELETE | `/api/qr-codes/:id` | Delete a QR code. Its photos stay |
-| GET | `/api/photos` | All photos, including hidden, paginated |
-| PATCH | `/api/photos/:id` | Hide or show a photo, or move it to another event |
-| DELETE | `/api/photos/:id` | Delete a photo and its files |
-| POST | `/api/photos/bulk` | Hide, show or delete many photos at once |
-| GET | `/api/photos/download-links` | Signed links for every photo, to build a zip in the browser |
-| GET | `/api/storage` | Storage used against the wedding's cap |
+| Method | Path | Does | Built |
+| --- | --- | --- | --- |
+| GET | `/api/qr-codes` | The whole-wedding code and one per event, with photo counts, plus storage used and the cap | 8A |
+| PATCH | `/api/qr-codes/:id` | Turn uploads on or off | 8A |
+| GET | `/api/photos` | Photos, including hidden, paginated, newest first | 8A |
+| PATCH | `/api/photos/:id` | Hide or show a photo | 8A |
+| DELETE | `/api/photos/:id` | Delete a photo and its files | 8A |
+| POST | `/api/photos/bulk` | Hide, show or delete many photos at once | 8A |
+| GET | `/api/photos/export-list` | Signed links for every photo, to build a zip in the browser | 8A |
+| POST | `/api/qr-codes`, `/api/qr-codes/:id/regenerate`; GET `/api/qr-codes/:id/image`; DELETE `/api/qr-codes/:id`; GET `/api/storage` | Create, replace the token, draw the PNG, delete, storage figures | later |
 
 ### The QR code object
 
@@ -1177,40 +1173,41 @@ All endpoints here need **Member** access.
   "id": "…",
   "label": "Reception",
   "eventId": "…",
-  "uploadsEnabled": true,
+  "uploadsOpen": true,
   "uploadUrl": "https://make-my-marriage.vercel.app/u/<token>",
   "photoCount": 240
 }
 ```
 
-`uploadUrl` is shown so members can copy the link and share it by text as well as by QR code.
+`eventId` is `null` for the whole-wedding code. `label` is the event's current name ("Whole wedding" for the whole-wedding code). `photoCount` counts every photo uploaded through that code, hidden ones included. `uploadUrl` is shown so members can copy the link and share it by text as well as by QR code; the token inside it is never logged.
 
-### POST /api/qr-codes
+### GET /api/qr-codes
 
 ```json
-{ "eventId": "…", "label"?: "Reception" }
+{
+  "items": [ { "id": "…", "label": "Whole wedding", "eventId": null, "uploadsOpen": true, "uploadUrl": "…", "photoCount": 12 } ],
+  "storage": { "usedBytes": 1288490188, "capBytes": 5368709120, "photoCount": 612 }
+}
 ```
 
-`label` defaults to the event's name. Returns `201` with `{ "qrCode": { … } }`. 409 `QR_EXISTS_FOR_EVENT` if that event already has one. Regenerate it instead.
+The whole-wedding code first, then one per event by date. Every wedding has exactly one whole-wedding code and every event exactly one code (a database index guarantees no duplicates). They are made with the wedding and the event, and also **on first read**, so weddings and events created before Phase 8 get theirs here. `usedBytes` is the wedding's `storageUsedBytes`; `capBytes` is the cap (`STORAGE_WEDDING_CAP_BYTES`, default 5 GiB).
 
-The whole-wedding QR code is made with the wedding and can't be deleted, only regenerated or switched off.
+### PATCH /api/qr-codes/:id
 
-### GET /api/qr-codes/:id/image
-
-Returns `image/png`, 1024 pixels square, with the wedding's names and the label printed under the code. `?download=1` sets the file name, such as `priya-weds-ravi-reception-qr.png`.
+`{ "uploadsOpen": false }`. Returns `{ "qrCode": { … } }`. Closing a code stops new photos at once, including photos signed but not yet confirmed.
 
 ### GET /api/photos
 
 | Query | Meaning |
 | --- | --- |
-| `eventId` | One event, or `none` for whole-wedding uploads |
+| `eventId` | One event, or `none` for whole-wedding uploads that chose no event |
 | `hidden` | `true` or `false` |
-| `limit`, `cursor` | Pagination, newest first |
+| `limit`, `cursor` | Pagination, newest first (default 50, up to 100) |
 
 ```json
 {
   "items": [
-    { "id": "…", "eventId": "…", "uploaderName": "Kiran", "hidden": false,
+    { "id": "…", "eventId": "…", "eventName": "Reception", "uploaderName": "Kiran", "hidden": false,
       "width": 2000, "height": 1500, "createdAt": "…",
       "thumbUrl": "https://…", "fullUrl": "https://…" }
   ],
@@ -1218,25 +1215,31 @@ Returns `image/png`, 1024 pixels square, with the wedding's names and the label 
 }
 ```
 
-`thumbUrl` and `fullUrl` are signed view links valid for 1 hour. The page asks again for a fresh page of results if they expire.
+`thumbUrl` and `fullUrl` are signed view links valid for 10 minutes. The page asks again for a fresh page of results if they expire. `uploaderName` is plain text: show it as text, never as HTML.
+
+### PATCH /api/photos/:id and DELETE /api/photos/:id
+
+`PATCH` takes `{ "hidden": true }` and returns `{ "photo": { … } }`. A hidden photo disappears from every public route at once. `DELETE` answers 204: the photo and its two files are removed (the files are marked for deletion in the same transaction and removed from storage straight after; the storage cleanup finishes any that storage refused).
 
 ### POST /api/photos/bulk
 
 ```json
-{ "photoIds": ["…", "…"], "action": "hide" }
+{ "ids": ["…", "…"], "action": "hide" }
 ```
 
-`action` is `hide`, `show` or `delete`. Up to 200 photos per call. Returns `{ "updated": 35 }`.
+`action` is `hide`, `show` or `delete`. Up to 200 photos per call, and every one must belong to this wedding: if any does not, the whole call is 404 `NOT_FOUND` and nothing changes. Returns `{ "updated": 35 }`.
 
-### GET /api/photos/download-links
+### GET /api/photos/export-list
 
-Returns `{ "items": [ { "fileName": "reception/0001-kiran.jpg", "url": "https://…" } ] }` for every photo that isn't hidden, grouped into folders by event. Links last 1 hour. The browser fetches each one and builds the zip with JSZip, so no server request runs long. `?includeHidden=true` adds hidden photos.
-
-### GET /api/storage
+`?eventId=&cursor=`. Returns pages of 100 of **every** photo (hidden ones too, marked), oldest page last, for the browser to fetch and zip with JSZip, so no server request runs long:
 
 ```json
-{ "usedBytes": 1288490188, "capBytes": 2147483648, "photoCount": 612 }
+{ "items": [ { "id": "…", "eventId": "…", "eventName": "Reception", "uploaderName": "Kiran", "hidden": false,
+               "createdAt": "…", "fileName": "reception/0001-kiran.jpg", "url": "https://…" } ],
+  "nextCursor": "…" }
 ```
+
+`url` is a signed link to the full image, valid for 10 minutes. `fileName` is a suggestion: the event's name (or `whole-wedding`) as the folder, then a short code from the photo's id and the uploader's name, both cleaned to letters, digits and dashes (`reception/3fa9c2d1-kiran.jpg`).
 
 ## Wedding website
 
@@ -1355,13 +1358,14 @@ These serve guests and photographers, who never log in. They live under `/api/pu
 | Method | Path | Access | Does |
 | --- | --- | --- | --- |
 | GET | `/api/public/w/:slug` | Public | Wedding website content |
-| GET | `/api/public/w/:slug/photos` | Public | Gallery photos, paginated, if the gallery is on |
+| GET | `/api/public/w/:slug/photos` | Public | Gallery photos, paginated, if the website is published and the gallery is on |
+| GET | `/api/public/photos/:publicKey/thumb`, `/full` | Public | Redirect to a short-lived signed view link of a gallery photo |
 | GET | `/api/public/invite/:token` | Token | The guest's invitation, events and current answers |
 | POST | `/api/public/invite/:token/rsvp` | Token | Save RSVP answers |
 | POST | `/api/public/invite/:token/opened` | Token | The invitation page reports that the guest's browser has loaded it |
 | GET | `/api/public/upload/:token` | Token | Upload page details |
-| POST | `/api/public/upload/:token/urls` | Token | Signed upload URLs for a batch of photos |
-| POST | `/api/public/upload/:token/complete` | Token | Save the photos that uploaded |
+| POST | `/api/public/upload/:token/sign` | Token | Signed upload URLs for a batch of photos |
+| POST | `/api/public/upload/:token/confirm` | Token | Check the uploaded files and save the photos |
 
 **Search engines.** Every page under `/w/`, `/i/` and `/u/` and every `/api/public/` answer is sent with `X-Robots-Tag: noindex, nofollow`, and the pages also carry a `robots` meta tag. `/robots.txt` additionally disallows `/api/`, `/w/`, `/i/` and `/u/`. (A crawler that obeys robots.txt never reads the `noindex`, so a blocked address could still be shown as a bare link if another site links to it; the header and the meta tag cover crawlers that ignore robots.txt.)
 
@@ -1402,7 +1406,22 @@ The cover photo for a published website, as the image itself (`image/jpeg`, `ima
 
 ### GET /api/public/w/:slug/photos
 
-`?event=<event name>&limit=40&cursor=…`. Returns photos that aren't hidden, newest first, each with `thumbUrl`, `fullUrl`, `width` and `height`. 404 `GALLERY_OFF` if the gallery is turned off.
+`?eventId=<id>&limit=24&cursor=…` (default 24, up to 48). Returns photos that aren't hidden, newest first:
+
+```json
+{ "items": [ { "publicKey": "…", "eventId": "…", "eventName": "Reception", "uploaderName": "Kiran",
+               "width": 2000, "height": 1500,
+               "thumbUrl": "/api/public/photos/<publicKey>/thumb", "fullUrl": "/api/public/photos/<publicKey>/full" } ],
+  "nextCursor": "…" }
+```
+
+- 404 `WEDDING_NOT_FOUND` (the same answer, byte for byte, as an unknown slug) when the slug is unknown, the website isn't published, **or the gallery is off**. `GALLERY_OFF` is no longer used.
+- `eventId` and `eventName` are `null` for a whole-wedding upload that chose no event. `uploaderName` is absent when none was given, and is plain text.
+- Headers: `Cache-Control: no-store` (a hidden photo must vanish at once) and `X-Robots-Tag: noindex, nofollow`. Same address rate limit as the website.
+
+### GET /api/public/photos/:publicKey/thumb and /full
+
+Redirects (302) to a signed view link valid for 1 minute (the browser follows it at once), with `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`. The same 404 `WEDDING_NOT_FOUND` for every failure: an unknown or malformed key, a hidden or deleted photo, an unpublished site, or the gallery off. The redirect names the storage host and the object key for that minute (unlike the cover photo, which is streamed), because photos are large and are not sent through the app. Rate limit: 600 requests a minute per address.
 
 ### GET /api/public/invite/:token
 
@@ -1449,40 +1468,52 @@ The cover photo for a published website, as the image itself (`image/jpeg`, `ima
 ### GET /api/public/upload/:token
 
 ```json
-{ "weddingName": "Priya & Ravi", "label": "Reception", "uploadsEnabled": true,
-  "limits": { "maxFiles": 50, "maxBytesPerFile": 2097152, "maxThumbBytes": 409600 } }
+{ "couple": { "brideName": "Priya", "groomName": "Ravi" },
+  "uploadsOpen": true,
+  "target": { "kind": "event", "name": "Reception", "date": "2027-02-14" },
+  "limits": { "maxPhotos": 50, "maxImageBytes": 5242880, "maxThumbBytes": 153600 },
+  "gallery": { "slug": "priya-weds-ravi" } }
 ```
 
-### POST /api/public/upload/:token/urls
+- For the whole-wedding code `target` is `{ "kind": "wedding", "weddingDate": "…", "events": [ { "id": "…", "name": "…", "date": "…" } ] }`, so the guest can say which event the photos belong to.
+- A switched-off code answers 200 with `uploadsOpen: false` and only `couple`; there is no `target` and no `limits`.
+- `gallery` is `null` unless the website is published and the gallery is on. Nothing else is returned: no wedding id, storage key or private data.
+- An unknown, malformed or deleted code answers 404 `LINK_NOT_FOUND`, always the same body. An address that makes 20 such misses in 15 minutes gets 429 `RATE_LIMITED`. Rate limit for a working link: 60 requests a minute per address.
+
+### POST /api/public/upload/:token/sign
 
 ```json
 // Request
-{ "files": [ { "sizeBytes": 1800000, "thumbSizeBytes": 90000, "width": 2000, "height": 1500 } ] }
+{ "count": 12, "eventId"?: "…" }
 
 // 200 Response
 { "uploads": [
-    { "photoId": "…", "uploadUrl": "https://…", "thumbUploadUrl": "https://…" }
-], "expiresIn": 600 }
+    { "ticket": "…", "image": { "url": "https://…", "headers": { "Content-Type": "image/jpeg" } },
+      "thumb": { "url": "https://…", "headers": { "Content-Type": "image/jpeg" } } }
+], "expiresIn": 300 }
 ```
 
-- Up to 50 files per request. All uploads are JPEG, since the browser converts during compression.
-- 403 `UPLOADS_OFF` if uploads are switched off for this QR code.
-- 413 `FILE_TOO_LARGE` if a file is over the limit. 409 `STORAGE_FULL` if the wedding has reached its cap.
-- Rate limit: 10 requests per QR code per IP in 10 minutes.
+- `count` is 1 to 50. `eventId` is only allowed on the whole-wedding code, and must be an event of this wedding (400 `VALIDATION_FAILED`, `fields.eventId`).
+- Every photo is a JPEG (the browser converts while compressing). The browser `PUT`s the image and the thumbnail to the two URLs with exactly the returned headers, within 5 minutes. The image is at most 5 MB and the thumbnail at most 150 KB; both are checked again when the photo is confirmed.
+- `ticket` is opaque. It is valid for 1 hour and only for this code. It carries no id or key a guest could read.
+- 403 `UPLOADS_OFF` when the code is switched off. 409 `STORAGE_FULL` when the wedding's cap (counted from stored and pending files) would be passed. 429 `UPLOADS_BUSY` (with `Retry-After`) when a limit is reached: 15 requests per address per 10 minutes, 40 per code per hour, 300 per wedding per hour, and 1,500 photos per wedding per hour. A sign request refused for the hourly total or for the storage cap does not use up a place in the per-address, per-code and per-wedding limits.
 
-### POST /api/public/upload/:token/complete
+### POST /api/public/upload/:token/confirm
 
 ```json
 // Request
-{ "uploaderName"?: "Kiran", "photoIds": ["…", "…"] }
+{ "uploaderName"?: "Kiran", "photos": [ { "ticket": "…", "width": 2000, "height": 1500 } ] }
 
 // 200 Response
-{ "saved": 48, "missing": ["…"] }
+{ "results": [ { "ok": true }, { "ok": false, "code": "FILE_NOT_UPLOADED" } ] }
 ```
 
-- The server checks each file and its thumbnail exist in S3-compatible private storage (Backblaze B2) before saving the photo record.
-- `missing` lists photo IDs whose upload didn't arrive, so the page can offer a retry.
-- A photo ID is only accepted if its file exists in this wedding's folder in S3-compatible private storage (Backblaze B2) (`<prefix>/weddings/<weddingId>/`), which only a signed URL issued for this wedding can create.
+- 1 to 50 photos, answered in the same order. A failed photo does not stop the others, so one answer can mix both.
+- For each photo the server checks both objects exist in private storage with a sane size and `image/jpeg`, reads their first bytes and requires a JPEG signature, then saves the photo and marks both files ready in one transaction. A rejected photo's files are marked for cleanup.
+- **Safe to repeat:** confirming a ticket that was already saved answers `ok: true` and changes nothing.
+- Per-photo codes: `FILE_NOT_UPLOADED` (missing, empty, or not a JPEG), `FILE_TOO_LARGE`, `FILE_TYPE_NOT_ALLOWED` (not `image/jpeg`), `TOKEN_INVALID` (a ticket that is tampered with, expired, from another code, or for an event that has been deleted).
+- `uploaderName` is optional plain text up to 60 characters, trimmed, with control and direction-override characters removed. HTML or a web address is a 400 `VALIDATION_FAILED` with `fields.uploaderName`. No IP address or browser details are stored.
+- 403 `UPLOADS_OFF` when the code is switched off. 429 `UPLOADS_BUSY`: 30 requests per address per 10 minutes, 120 per code per hour.
 
 ## Error codes
 
@@ -1557,7 +1588,8 @@ Every error code the API returns, grouped by area. The UI matches on `code`, and
 | `STORAGE_UNAVAILABLE` | 503 | Storage can't be reached or refused the request. The message never names the bucket, a key or a setting |
 | `STORAGE_FULL` | 409 | The wedding has reached its storage cap |
 | `QR_EXISTS_FOR_EVENT` | 409 | Creating a second QR code for one event |
-| `UPLOADS_OFF` | 403 | Uploading through a switched-off QR code |
+| `UPLOADS_OFF` | 403 | Signing or confirming photos through a switched-off QR code |
+| `UPLOADS_BUSY` | 429 | Too many upload requests from one address, code or wedding. A gentle message and `Retry-After` |
 
 ### Guest-facing
 
@@ -1565,6 +1597,6 @@ Every error code the API returns, grouped by area. The UI matches on `code`, and
 | --- | --- | --- |
 | `LINK_NOT_FOUND` | 404 | Unknown or regenerated invitation or QR link |
 | `WEDDING_NOT_FOUND` | 404 | Unknown slug, or the website isn't published |
-| `GALLERY_OFF` | 404 | The gallery is turned off |
+| `GALLERY_OFF` | 404 | Not used since Phase 8A: a gallery that is off answers `WEDDING_NOT_FOUND`, like an unknown slug |
 | `EVENT_NOT_INVITED` | 400 | An RSVP for an event the guest isn't invited to |
 | `RSVP_CLOSED` | 403 | An RSVP after the cut-off date |

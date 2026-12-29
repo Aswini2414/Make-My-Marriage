@@ -173,10 +173,11 @@ Vendors are found in two ways at no cost. No Google Cloud account or API is used
 
 - The app generates a QR code per event, plus one for the whole wedding, as a printable PNG or PDF.
 - Scanning opens an upload page. No login needed. The uploader can enter their name, which is optional.
-- Multiple photos per upload. Limits: images only, up to 15 MB each before compression in the browser, and 50 per upload.
-- Photos are compressed and stored with the event and upload time.
+- Multiple photos per upload. Limits: images only, up to 15 MB each before compression in the browser, and 50 per upload. A busy wedding can't be flooded: uploads are rate-limited per phone, per QR code and per wedding.
+- Photos are compressed and stored with the event and upload time. Each wedding can keep up to 5 GB of files.
+- On the whole-wedding code the uploader can say which event a photo belongs to.
 - If gallery sharing is enabled, the gallery shows on the wedding website, filterable by event.
-- Admins and Managers can hide or delete any photo.
+- Admins and Managers can hide or delete any photo, one at a time or up to 200 at once. A hidden photo disappears from the gallery immediately. Deleting an event deletes its photos.
 - Admins and Managers can turn uploads on or off per QR code, for example to close uploads after the wedding.
 - Admins and Managers can download all photos as a zip.
 
