@@ -20,7 +20,7 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 8. Photo sharing | 🟨 8A done (server: QR codes, guest upload API, moderation API, public gallery API); 8B upload page, 8C admin photos page, 8D gallery on the site next |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** commit 8A when asked, then 8B (the guest upload page `/u/<token>`, browser compression with `lib/image-compress.ts`), 8C (QR codes and photos in the dashboard, zip download), 8D (the gallery on the website and its `/website` toggle). Still open from Phase 7: check the nine themes (`/dev/themes`), the cover photo (Fill and Fit) and `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** 8B (the guest upload page `/u/<token>`, browser compression with `lib/image-compress.ts`), 8C (QR codes and photos in the dashboard, zip download), 8D (the gallery on the website and its `/website` toggle). Still open from Phase 7: check the nine themes (`/dev/themes`), the cover photo (Fill and Fit) and `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
 
@@ -36,7 +36,7 @@ This file tracks how far the build has got. It is a progress log, not a design d
 - Tests: `tests/modules/photos.test.ts` (token behaviour, event codes, limits, cap, idempotent confirm, signature and size checks, tickets, name rules, moderation, gallery and image routes, deletes, isolation). `tests/modules/events.test.ts` updated: an event now comes with its code.
 - **Try it locally:** see "Trying 8A locally" under Known issues and notes.
 - After review: a confirm re-checks the event inside its transaction (an event deleted at that moment can't keep a new photo); a confirm only removes the files it rejected itself; a sign refused for the hourly total or the storage cap gives its rate-limit places back; gallery image links last 1 minute and are `no-store`.
-- 8A is not committed yet.
+- Committed as `f29cf4f`.
 
 ### Phase 7, step 7I: the celebration look for all nine themes
 
