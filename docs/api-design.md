@@ -1163,6 +1163,7 @@ All endpoints in this section need **Member** access (Admin or Manager) and are 
 | PATCH | `/api/photos/:id` | Hide or show a photo | 8A |
 | DELETE | `/api/photos/:id` | Delete a photo and its files | 8A |
 | POST | `/api/photos/bulk` | Hide, show or delete many photos at once | 8A |
+| GET | `/api/photos/:id/download` | A signed link that saves one photo under a file name | 8B |
 | GET | `/api/photos/export-list` | Signed links for every photo, to build a zip in the browser | 8A |
 | POST | `/api/qr-codes`, `/api/qr-codes/:id/regenerate`; GET `/api/qr-codes/:id/image`; DELETE `/api/qr-codes/:id`; GET `/api/storage` | Create, replace the token, draw the PNG, delete, storage figures | later |
 
@@ -1179,7 +1180,7 @@ All endpoints in this section need **Member** access (Admin or Manager) and are 
 }
 ```
 
-`eventId` is `null` for the whole-wedding code. `label` is the event's current name ("Whole wedding" for the whole-wedding code). `photoCount` counts every photo uploaded through that code, hidden ones included. `uploadUrl` is shown so members can copy the link and share it by text as well as by QR code; the token inside it is never logged.
+`eventId` is `null` for the whole-wedding code. `label` is the event's current name ("Whole wedding" for the whole-wedding code). `photoCount` counts photos including hidden ones: on the whole-wedding row it is **all** photos of the wedding, and on an event row it is the photos **in that event** (however they were uploaded: a guest on the whole-wedding code may choose an event). The photos with no event are therefore `storage.photoCount` minus the event rows. `uploadUrl` is shown so members can copy the link and share it by text as well as by QR code; the token inside it is never logged.
 
 ### GET /api/qr-codes
 
@@ -1220,6 +1221,10 @@ The whole-wedding code first, then one per event by date. Every wedding has exac
 ### PATCH /api/photos/:id and DELETE /api/photos/:id
 
 `PATCH` takes `{ "hidden": true }` and returns `{ "photo": { … } }`. A hidden photo disappears from every public route at once. `DELETE` answers 204: the photo and its two files are removed (the files are marked for deletion in the same transaction and removed from storage straight after; the storage cleanup finishes any that storage refused).
+
+### GET /api/photos/:id/download
+
+Returns `{ "url": "…", "fileName": "haldi-3fa9c21b-asha.jpg" }`. `url` is a signed link valid for 10 minutes that makes the browser save the original photo (`attachment`) under `fileName`: `<event or wedding>-<8 hex of the id>[-<uploader>].jpg`, letters, digits and dashes only. Another wedding's id and a missing one are both 404 `NOT_FOUND`.
 
 ### POST /api/photos/bulk
 

@@ -100,13 +100,15 @@ export async function listQrCodes(weddingId: string): Promise<QrCodeList> {
       .select("name date time")
       .sort({ date: 1, time: 1, _id: 1 })
       .lean(),
-    Photo.aggregate<{ _id: Types.ObjectId; n: number }>([
+    // Counted by event, not by code: a guest on the whole-wedding code can choose an event.
+    Photo.aggregate<{ _id: Types.ObjectId | null; n: number }>([
       { $match: { weddingId: wid } },
-      { $group: { _id: "$qrCodeId", n: { $sum: 1 } } },
+      { $group: { _id: "$eventId", n: { $sum: 1 } } },
     ]),
     Wedding.findById(wid).select("storageUsedBytes").lean(),
   ]);
-  const photoCount = new Map(counts.map((c) => [String(c._id), c.n]));
+  const perEvent = new Map(counts.filter((c) => c._id).map((c) => [String(c._id), c.n]));
+  const total = counts.reduce((sum, c) => sum + c.n, 0);
   const byEvent = new Map(codes.filter((c) => c.eventId).map((c) => [String(c.eventId), c]));
   const view = (c: (typeof codes)[number], label: string): QrCodeView => ({
     id: String(c._id),
@@ -114,7 +116,7 @@ export async function listQrCodes(weddingId: string): Promise<QrCodeList> {
     eventId: c.eventId ? String(c.eventId) : null,
     uploadsOpen: c.uploadsEnabled,
     uploadUrl: uploadUrlFor(decryptToken(c.tokenEnc)),
-    photoCount: photoCount.get(String(c._id)) ?? 0,
+    photoCount: c.eventId ? (perEvent.get(String(c.eventId)) ?? 0) : total,
   });
   const items: QrCodeView[] = [];
   const whole = codes.find((c) => !c.eventId);
@@ -128,7 +130,7 @@ export async function listQrCodes(weddingId: string): Promise<QrCodeList> {
     storage: {
       usedBytes: wedding?.storageUsedBytes ?? 0,
       capBytes: storageCapBytes(),
-      photoCount: [...photoCount.values()].reduce((a, b) => a + b, 0),
+      photoCount: total,
     },
   };
 }
@@ -152,7 +154,7 @@ export async function setUploadsOpen(
     code.eventId
       ? Event.findOne({ _id: code.eventId, weddingId: wid }).select("name").lean()
       : null,
-    Photo.countDocuments({ weddingId: wid, qrCodeId: code._id }),
+    Photo.countDocuments({ weddingId: wid, ...(code.eventId ? { eventId: code.eventId } : {}) }),
   ]);
   return {
     id: String(code._id),

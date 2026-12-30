@@ -15,6 +15,7 @@ import { DELETE as deleteWeddingRoute } from "@/app/api/wedding/route";
 import { PATCH as websitePatch } from "@/app/api/wedding/website/route";
 import { PATCH as photoPatch, DELETE as photoDelete } from "@/app/api/photos/[id]/route";
 import { POST as bulkRoute } from "@/app/api/photos/bulk/route";
+import { GET as downloadRoute } from "@/app/api/photos/[id]/download/route";
 import { GET as exportRoute } from "@/app/api/photos/export-list/route";
 import { GET as photosList } from "@/app/api/photos/route";
 import { PATCH as qrPatch } from "@/app/api/qr-codes/[id]/route";
@@ -50,9 +51,9 @@ vi.mock("@/lib/storage", async () => {
       url: `https://storage.test/put/${key}`,
       headers: { "Content-Type": contentType },
     }),
-    createDownloadUrl: async (key: string, ttl = 600) => {
+    createDownloadUrl: async (key: string, ttl = 600, name?: string) => {
       store.ttls.push(ttl);
-      return `https://storage.test/get/${key}?ttl=${ttl}`;
+      return `https://storage.test/get/${key}?ttl=${ttl}${name ? `&name=${name}` : ""}`;
     },
     headObject: async (key: string) => {
       await store.onHead?.();
@@ -239,6 +240,31 @@ describe("QR codes", () => {
       photoCount: 1,
     });
     expect(await used(weddingId)).toBe(2500);
+  });
+
+  it("counts the whole-wedding row as every photo and an event row as the photos in that event", async () => {
+    const { userId } = await setup();
+    const eventId = await addEvent(userId);
+    const whole = (await tokenOf(userId, null)).token;
+    const event = (await tokenOf(userId, eventId)).token;
+    await savedPhoto(whole); // no event
+    await savedPhoto(whole, { eventId }); // a guest on the whole-wedding code chose the event
+    await savedPhoto(event); // through the event's own code
+    const list = await (await send(qrList, "/api/qr-codes", { userId })).json();
+    expect(list.items.map((i: { photoCount: number }) => i.photoCount)).toEqual([3, 2]);
+    expect(list.storage.photoCount).toBe(3);
+    const code = list.items[1];
+    const res = await send(
+      qrPatch,
+      `/api/qr-codes/${code.id}`,
+      {
+        method: "PATCH",
+        userId,
+        body: { uploadsOpen: false },
+      },
+      { id: code.id },
+    );
+    expect((await res.json()).qrCode.photoCount).toBe(2);
   });
 
   it("has a 5 GiB cap unless configured", () => {
@@ -877,6 +903,13 @@ describe("moderation", () => {
     }
   });
 
+  it("counts a photo saved with eventId null as having no event", async () => {
+    const { userId, photos } = await withPhotos(2);
+    await Photo.updateMany({ _id: photos[0]!._id }, { $set: { eventId: null } });
+    const none = await (await list(userId, "?eventId=none")).json();
+    expect(none.items.map((i: { id: string }) => i.id)).toContain(String(photos[0]!._id));
+  });
+
   it("lets an Admin and a Manager hide, show and delete, and nobody else", async () => {
     const { userId, managerId, photos } = await withPhotos(2);
     const id = String(photos[0]!._id);
@@ -1050,6 +1083,40 @@ describe("moderation", () => {
     ).json();
     expect(page2.items).toHaveLength(8);
     expect(page2.nextCursor).toBeNull();
+  });
+
+  it("gives a signed download link with a clean file name, for Admin and Manager", async () => {
+    const { userId, managerId, photos } = await withPhotos(1);
+    const id = String(photos[0]!._id);
+    for (const who of [userId, managerId]) {
+      const res = await send(downloadRoute, `/api/photos/${id}/download`, { userId: who }, { id });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.fileName).toBe(`reception-${id.slice(-8)}-kiran.jpg`);
+      expect(body.url).toMatch(/ttl=600&name=reception-.*-kiran\.jpg$/);
+    }
+  });
+
+  it("refuses the download link without a session, and for another wedding's or a missing photo", async () => {
+    const { photos } = await withPhotos(1);
+    const id = String(photos[0]!._id);
+    const path = `/api/photos/${id}/download`;
+    expect((await send(downloadRoute, path, {}, { id })).status).toBe(401);
+    const other = await setup();
+    const res = await send(downloadRoute, path, { userId: other.userId }, { id });
+    expect(res.status).toBe(404);
+    expect((await errorOf(res)).code).toBe("NOT_FOUND");
+    const missing = new Types.ObjectId().toHexString();
+    expect(
+      (
+        await send(
+          downloadRoute,
+          `/api/photos/${missing}/download`,
+          { userId: other.userId },
+          { id: missing },
+        )
+      ).status,
+    ).toBe(404);
   });
 
   it("needs a session and is scoped to the wedding on the export list", async () => {

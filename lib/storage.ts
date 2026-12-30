@@ -97,13 +97,30 @@ export function createUploadUrl(key: string, contentType: string) {
   }));
 }
 
-/** A URL for viewing a private object (10 minutes unless a shorter time is asked for). */
-export function createDownloadUrl(key: string, ttlSeconds = DOWNLOAD_URL_TTL_SECONDS) {
+/**
+ * A URL for viewing a private object (10 minutes unless a shorter time is asked for). With
+ * `downloadName` the browser saves it under that name instead of showing it.
+ */
+export function createDownloadUrl(
+  key: string,
+  ttlSeconds = DOWNLOAD_URL_TTL_SECONDS,
+  downloadName?: string,
+) {
   assertKey(key);
+  // Plain letters, digits, dots and dashes only, so the header can't be broken out of.
+  const name = downloadName?.replace(/[^A-Za-z0-9._-]+/g, "-");
   return guarded("download url", () =>
-    getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), {
-      expiresIn: ttlSeconds,
-    }),
+    getSignedUrl(
+      s3(),
+      new GetObjectCommand({
+        Bucket: bucket(),
+        Key: key,
+        ...(name ? { ResponseContentDisposition: `attachment; filename="${name}"` } : {}),
+      }),
+      {
+        expiresIn: ttlSeconds,
+      },
+    ),
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { DeleteIcon, MoreVertIcon } from "@/components/icons";
+import { ChevronDownOutlineIcon, DeleteIcon, MoreVertIcon } from "@/components/icons";
 
 /** About the height of one menu item, used to decide whether the open menu fits below. */
 const ITEM_HEIGHT = 44;
@@ -26,6 +26,8 @@ export function RowMenu({
   onEdit,
   onDelete,
   items,
+  triggerLabel,
+  busy,
 }: {
   name: string;
   /** Set on the trigger as data-focus-return, so a drawer can hand focus back to this row. */
@@ -33,6 +35,10 @@ export function RowMenu({
   onEdit?: () => void;
   onDelete?: () => void;
   items?: MenuItem[];
+  /** A pill button with this label and a chevron, instead of the three dots ("Download card"). */
+  triggerLabel?: string;
+  /** Shows the pill as working and stops it opening. */
+  busy?: boolean;
 }) {
   const entries: MenuItem[] = items ?? [
     ...(onEdit ? [{ label: "Edit", onSelect: onEdit }] : []),
@@ -93,7 +99,8 @@ export function RowMenu({
         ref={trigger}
         data-focus-return={focusKey}
         type="button"
-        aria-label={`More actions for ${name}`}
+        aria-label={triggerLabel ? `${triggerLabel}: ${name}` : `More actions for ${name}`}
+        disabled={busy}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
@@ -108,9 +115,20 @@ export function RowMenu({
           }
           setOpen((o) => !o);
         }}
-        className="flex size-11 items-center justify-center rounded-full text-ink-secondary transition-colors hover:text-plum lg:size-9"
+        className={
+          triggerLabel
+            ? "flex h-9 items-center gap-1 rounded-full border border-border bg-surface px-4 text-[13px] font-medium text-ink transition-colors hover:bg-ivory disabled:pointer-events-none disabled:opacity-60"
+            : "flex size-11 items-center justify-center rounded-full text-ink-secondary transition-colors hover:text-plum lg:size-9"
+        }
       >
-        <MoreVertIcon className="text-lg" />
+        {triggerLabel ? (
+          <>
+            {busy ? "Preparing…" : triggerLabel}
+            <ChevronDownOutlineIcon className="size-4" />
+          </>
+        ) : (
+          <MoreVertIcon className="text-lg" />
+        )}
       </button>
       {open && (
         <div

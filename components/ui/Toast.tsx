@@ -9,22 +9,24 @@ import {
   useRef,
   useState,
 } from "react";
-import { CheckCircleIcon } from "@/components/icons";
+import { CheckCircleIcon, InfoOutlineIcon } from "@/components/icons";
 
 // A short message that fades after a few seconds ("Link copied", "Theme saved"). Mount one
 // <ToastProvider> around the page; call useToast() below it.
 
 const SHOW_MS = 3000;
 
-type Toast = { id: number; text: string };
-const ToastContext = createContext<(text: string) => void>(() => {});
+/** "error" is a muted maroon message ("Couldn't save"), never an alarm. */
+export type ToastTone = "success" | "error";
+type Toast = { id: number; text: string; tone: ToastTone };
+const ToastContext = createContext<(text: string, tone?: ToastTone) => void>(() => {});
 
 export const useToast = () => useContext(ToastContext);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((text: string) => {
-    setToasts((all) => [...all.slice(-2), { id: Date.now() + Math.random(), text }]);
+  const push = useCallback((text: string, tone: ToastTone = "success") => {
+    setToasts((all) => [...all.slice(-2), { id: Date.now() + Math.random(), text, tone }]);
   }, []);
   return (
     <ToastContext.Provider value={push}>
@@ -38,6 +40,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <ToastItem
             key={toast.id}
             text={toast.text}
+            tone={toast.tone}
             onDone={() => setToasts((all) => all.filter((t) => t.id !== toast.id))}
           />
         ))}
@@ -46,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function ToastItem({ text, onDone }: { text: string; onDone: () => void }) {
+function ToastItem({ text, tone, onDone }: { text: string; tone: ToastTone; onDone: () => void }) {
   // The parent makes a new onDone on every render; the timer must start once per toast.
   const done = useRef(onDone);
   useEffect(() => {
@@ -57,8 +60,18 @@ function ToastItem({ text, onDone }: { text: string; onDone: () => void }) {
     return () => clearTimeout(timer);
   }, []);
   return (
-    <div className="flex items-center gap-2 rounded-full border border-success-border bg-success-bg px-4 py-2.5 text-[13px] text-success shadow-md">
-      <CheckCircleIcon className="size-4 shrink-0" />
+    <div
+      className={`flex items-center gap-2 rounded-full border px-4 py-2.5 text-[13px] shadow-md ${
+        tone === "error"
+          ? "border-error-border bg-error-bg text-error"
+          : "border-success-border bg-success-bg text-success"
+      }`}
+    >
+      {tone === "error" ? (
+        <InfoOutlineIcon className="size-4 shrink-0" />
+      ) : (
+        <CheckCircleIcon className="size-4 shrink-0" />
+      )}
       {text}
     </div>
   );

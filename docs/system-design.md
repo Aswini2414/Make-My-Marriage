@@ -33,6 +33,8 @@ The whole product is one Next.js app. Pages and the API live in the same codebas
 
 &#91;embedded content: system architecture · 1 app, 3 services\]
 
+The admin Photos page (`/photos`, `components/photos/`) is a client view over the member photo and QR APIs. The printable QR card is drawn in the browser (canvas, loaded only on click) and saved as a PNG or an A5 PDF.
+
 Photos are the one exception to everything going through the app. They upload straight from the browser to the storage bucket, because Vercel limits a single request to about 4.5 MB and phone photos are often larger.
 
 ### Parts of the app
@@ -231,6 +233,7 @@ Each of these modules has the usual list, create, read, update and delete routes
 | GET | `/api/invitations/sends/:id` | Member | Progress, such as 250 of 400 sent |
 | GET | `/api/qr-codes` | Member | The whole-wedding code and one per event, with photo counts and storage used (made on first read if missing). Create, regenerate, image and delete come later |
 | PATCH | `/api/qr-codes/:id` | Member | Turn uploads on or off (`uploadsOpen`) |
+| GET | `/api/photos/:id/download` | Member | A signed download link and file name for one photo (10 minutes) |
 | GET | `/api/photos` | Member | Photos, including hidden ones, newest first, with signed thumbnail and full links (10 minutes) |
 | PATCH, DELETE | `/api/photos/:id` | Member | Hide, show or delete a photo |
 | POST | `/api/photos/bulk` | Member | Hide, show or delete up to 200 photos, all or nothing |

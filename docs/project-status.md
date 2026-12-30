@@ -1,6 +1,6 @@
 # Make My Marriage — Project Status
 
-**Last updated:** Dec 25, 2026 (Phase 8, step 8A: photo sharing, the server side) · **Branch:** `dev` · **Last feature commit:** Phase 7, step 7C, the public wedding website (see `git log`)
+**Last updated:** Dec 29, 2026 (Phase 8, step 8B: the admin Photos page) · **Branch:** `dev` · **Last feature commit:** Phase 8, step 8A (see `git log`)
 
 This file tracks how far the build has got. It is a progress log, not a design document: the PRD, system design, database design and API design stay the source of truth for _what_ to build. Read it at the start of every session, and update it whenever a feature or phase step is finished (see [How to update](#how-to-update-this-file)).
 
@@ -17,12 +17,26 @@ This file tracks how far the build has got. It is a progress log, not a design d
 | 5. Money: expenses and gifts | ✅ Done (5A–5D) |
 | 6. Vendors | ✅ Done (6A backend, 6B My vendors, 6C Find vendors) |
 | 7. Wedding website and live stream | 🟨 Built (7A, 7B, 7C, 7E, 7F, 7G, 7H, 7I); done once checked in the browser |
-| 8. Photo sharing | 🟨 8A done (server: QR codes, guest upload API, moderation API, public gallery API); 8B upload page, 8C admin photos page, 8D gallery on the site next |
+| 8. Photo sharing | 🟨 8A done (server); 8B done, not yet committed (admin Photos page `/photos`); 8C guest upload page and 8D gallery on the site with zip download next |
 | 9. Testing and launch | ⬜ Not started |
 
-**Next up:** 8B (the guest upload page `/u/<token>`, browser compression with `lib/image-compress.ts`), 8C (QR codes and photos in the dashboard, zip download), 8D (the gallery on the website and its `/website` toggle). Still open from Phase 7: check the nine themes (`/dev/themes`), the cover photo (Fill and Fit) and `/w/<slug>` in the browser to close Phase 7, then Phase 8 (photo sharing). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
+**Next up:** 8C (the guest upload page `/u/<token>`, browser compression with `lib/image-compress.ts`), 8D (the gallery on the website and its `/website` toggle, plus "Download all (zip)" and the selection "Download" on the Photos page, left as a named placeholder `DownloadAllPlaceholder`). Open: invitation emails still carry no website link; the first deploy to Vercel is still only prepared; the Resend domain setup (docs/deployment.md) has to be done before real invitations go out; PDF receipts are not built; a scheduler for `npm run storage:cleanup` is not set up.
 
 ## Done
+
+### Phase 8, step 8B: the admin Photos page
+
+- **Numbering changed (Dec 29, 2026):** 8B = this page, 8C = guest upload page, 8D = gallery on the site + zip download.
+- **Page** `/photos` (Admin and Manager the same): QR codes card (whole wedding, then each event: live QR preview, count, "Uploads on/closed" switch with optimistic PATCH and rollback, "Download card" PNG or PDF, "Copy link"), storage notice at 80% and 100%, event chips (+ "Whole wedding" only if photos without an event exist), Select mode, "Show hidden", 5/3/2-column lazy grid with "Load more" (24), side drawer or bottom sheet with arrow keys and focus trap, bulk Hide/Show/Delete (limit 200, all or nothing), delete confirmations, skeletons, error states with retry, empty state. Code: `components/photos/`, `modules/photos/{format,types}.ts`.
+- **Signed links** last 10 minutes: one refetch of the loaded pages (by cursor) when an image fails or the tab returns after 8 minutes; never loops.
+- **Printable card** (`components/photos/card/`, loaded only on click): 1080×1620 PNG, A5 PDF (raster card plus vector QR, hand-written, no runtime dependency); error correction Q; waits for the fonts and refuses to draw with a fallback font.
+- **8A changes:** `photoCount` on the whole-wedding row is all photos, on an event row the photos in that event; new `GET /api/photos/:id/download` (signed link with a file name).
+- **Shared UI:** Toast has an error tone (muted maroon); RowMenu takes an optional pill label and a busy state.
+- **Dev deps:** `jsqr` 1.4.0 and `@napi-rs/canvas` 1.2.1 (card tests and the seed script).
+- Tests: `tests/photos/` (page 39, card 8, helpers 4) and `tests/modules/photos.test.ts`.
+- **Try it locally:** `npm run db:seed`, then `npm run db:seed-photos` (60 fake photos; `-- --storage 85` shows the storage notice, `-- --clear` empties them). It uploads real small objects to the dev bucket from `.env.local` and refuses non-`_dev` databases. Log in as the sample wedding and open Photos.
+- **Not matched from the design:** sample names, counts and frame labels; the design's top bar (Export, Add) and "Manage storage"; Material Symbols (own SVG icons); Stitch's bright red and blue-tinted greys; "Download all (zip)" and selection "Download" (8D); "6 active galleries" is "N QR codes"; on phones the other row actions sit in a ⋮ menu (not in the design); storage notice uses the existing `warning` tokens, not the exact amber hexes.
+- Decisions: all times in IST; seed writes to the dev bucket; bulk is all-or-nothing, so a partial failure can't happen from the server (the UI still handles a count mismatch).
 
 ### Phase 8, step 8A: photo sharing, the server side
 

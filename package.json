@@ -19,7 +19,8 @@
     "db:indexes": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/create-indexes.ts",
     "storage:cleanup": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/cleanup-files.ts",
     "db:migrate-themes": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/migrate-themes.ts",
-    "db:seed": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed.ts"
+    "db:seed": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed.ts",
+    "db:seed-photos": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/seed-photos.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1156.0",
@@ -39,6 +40,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "8.0.0",
@@ -54,6 +56,7 @@
     "eslint-config-next": "16.4.6",
     "eslint-config-prettier": "10.1.8",
     "jsdom": "31.0.1",
+    "jsqr": "1.4.0",
     "mongodb-memory-server": "11.3.0",
     "prettier": "3.9.10",
     "prettier-plugin-tailwindcss": "0.8.1",

@@ -89,7 +89,7 @@ async function toViews(wid: Types.ObjectId, photos: PhotoDoc[]): Promise<PhotoVi
 
 function eventFilter(eventId: string | undefined): Record<string, unknown> {
   if (!eventId) return {};
-  return eventId === "none" ? { eventId: { $exists: false } } : { eventId: toObjectId(eventId) };
+  return eventId === "none" ? { eventId: null } : { eventId: toObjectId(eventId) };
 }
 
 export async function listPhotos(
@@ -138,6 +138,27 @@ export async function deletePhoto(weddingId: string, id: string): Promise<void> 
   );
   if (removed === 0) throw new ApiError("NOT_FOUND");
   await sweepMarkedFiles(wid);
+}
+
+/** A signed link that saves one photo under a good file name. */
+export async function photoDownload(
+  weddingId: string,
+  id: string,
+): Promise<{ url: string; fileName: string }> {
+  await connectDb();
+  const wid = toObjectId(weddingId);
+  const photo = (await Photo.findOne({
+    _id: toObjectId(id),
+    weddingId: wid,
+  }).lean()) as PhotoDoc | null;
+  if (!photo) throw new ApiError("NOT_FOUND");
+  const [names, keys] = await Promise.all([eventNames(wid), keysOf(wid, [photo.fileId])]);
+  const key = keys.get(String(photo.fileId));
+  if (!key) throw new ApiError("NOT_FOUND");
+  const event = photo.eventId ? safeName(names.get(String(photo.eventId))) : "";
+  const who = safeName(photo.uploaderName);
+  const fileName = `${event || "whole-wedding"}-${String(photo._id).slice(-8)}${who ? `-${who}` : ""}.jpg`;
+  return { url: await createDownloadUrl(key, undefined, fileName), fileName };
 }
 
 /** Hide, show or delete up to 200 photos. If any id is not this wedding's, nothing changes. */
